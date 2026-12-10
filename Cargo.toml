@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# The oldest Rust every crate builds with. rust-toolchain.toml floats on stable; this is checked by
+# `mise run msrv` and only moves when a dependency or language feature needs it.
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/justin13888/kilotun"
+authors = ["Justin Chung"]
+keywords = ["wireguard", "post-quantum", "key-exchange", "vpn", "cryptography"]
+categories = ["cryptography", "network-programming"]
+# Releases are signed reproducible binaries, not crates on crates.io.
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+# Pedantic lints that fight the code more than they help it.
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+similar_names = "allow"
+match_same_arms = "allow"
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "deny"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# A panic ends the process: no half-working state, and no unwinding through code holding keys.
+# Whatever the daemon held in RAM, PSKs included, goes with it; the peer recovers by itself.
+panic = "abort"

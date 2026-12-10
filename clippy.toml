@@ -1,0 +1,24 @@
+# Output goes through structured logging, never straight to stdout/stderr, so no line can carry a
+# key by accident and every line is filterable. The CLI's few intentional prints are allowed
+# locally with a reason.
+disallowed-macros = [
+  { path = "std::println", reason = "log through the logging layer, or allow locally in the CLI" },
+  { path = "std::eprintln", reason = "log through the logging layer, or allow locally in the CLI" },
+]
+# `..` keeps clippy's defaults; the rest are names the docs use as written.
+doc-valid-idents = [
+  "..",
+  "ML-KEM",
+  "WireGuard",
+  "NTS",
+  "PSK",
+  "X25519",
+  "McEliece",
+  "ProVerif",
+  "HKDF",
+  "ChaCha20-Poly1305",
+]
+# Tests state their expectations with unwrap/expect; a panic is the failure report.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
