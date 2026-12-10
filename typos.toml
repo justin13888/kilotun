@@ -1,0 +1,4 @@
+# typos checks spelling in everything written by hand. Licences, lockfiles, build output and
+# cargo-vet's generated files are not.
+[files]
+extend-exclude = ["LICENSE-*", "Cargo.lock", "mise.lock", "target/", "supply-chain/"]

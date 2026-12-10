@@ -1,0 +1,11 @@
+# taplo formats every TOML file the same way, in check mode in the hooks and CI.
+include = ["**/*.toml"]
+# supply-chain/ is cargo-vet's, rewritten in its own format by every `cargo vet` command.
+exclude = ["target/**", "supply-chain/**"]
+
+[formatting]
+align_entries = false
+array_auto_collapse = false
+column_width = 120
+indent_string = "  "
+reorder_keys = false

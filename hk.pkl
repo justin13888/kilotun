@@ -1,0 +1,80 @@
+amends "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtins.pkl"
+
+// The hooks enforce every check except the heavy ones: tests, the MSRV build and, later, the
+// ProVerif model are CI's (`mise run ci:full`). pre-commit runs the cheap linters over the staged
+// files and fixes what it can; commit-msg checks the convention; pre-push checks every pushed
+// commit's message and builds the docs with warnings denied.
+// The Rust steps run once over the workspace rather than per crate: the builtins run per manifest,
+// which fails on the virtual root manifest.
+local linters = new Mapping<String, Step> {
+    ["cargo_fmt"] {
+        glob = List("**/*.rs", "rustfmt.toml")
+        check = "cargo fmt --all --check"
+        fix = "cargo fmt --all"
+    }
+    ["cargo_clippy"] {
+        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "clippy.toml")
+        check = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
+    }
+    ["taplo_format"] = Builtins.taplo_format
+    ["typos"] = Builtins.typos
+    ["actionlint"] = Builtins.actionlint
+    ["zizmor"] = Builtins.zizmor
+    ["shellcheck"] = Builtins.shellcheck
+}
+
+// Conventional Commits with hk's default types. A scope is optional; when given it must be one of
+// these. scripts/commits.sh reads this list from here for the pre-push step, `mise run
+// commits:check` and the CI title check.
+local scopes = List(
+    // Crates
+    "kilotun",
+    // Areas
+    "kex",
+    "wg",
+    "nts",
+    "config",
+    "deps",
+    "ci",
+    "release",
+    "docs",
+    "repo",
+)
+
+// Run whatever the pushed files are. hk sets HK_FROM_REF to the remote's old tip and HK_TO_REF to
+// what is being pushed. On the first push of a branch the remote has no tip, and hk's guess at a
+// default branch may not exist locally; then every commit from the root is checked.
+local pushed = new Mapping<String, Step> {
+    ["commits"] {
+        check = #"scripts/commits.sh range "${HK_FROM_REF:-}" "${HK_TO_REF:-HEAD}""#
+    }
+    ["doc"] {
+        check = "mise run doc"
+    }
+}
+
+hooks {
+    ["pre-commit"] {
+        fix = true
+        stash = "git"
+        steps = linters
+    }
+    ["commit-msg"] {
+        steps {
+            ["conventional_commit"] = (Builtins.check_conventional_commit) {
+                allowed_scopes = scopes
+            }
+        }
+    }
+    ["pre-push"] {
+        steps = pushed
+    }
+    ["check"] {
+        steps = linters
+    }
+    ["fix"] {
+        fix = true
+        steps = linters
+    }
+}
