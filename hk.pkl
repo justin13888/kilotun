@@ -4,7 +4,8 @@ import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtin
 // The hooks enforce every check except the heavy ones: tests, the MSRV build and, later, the
 // ProVerif model are CI's (`mise run ci:full`). pre-commit runs the cheap linters over the staged
 // files and fixes what it can; commit-msg checks the convention; pre-push checks every pushed
-// commit's message and builds the docs with warnings denied.
+// commit's message, licences and advisories (cargo-deny), audits (cargo-vet), the dependency
+// ledger, and builds the docs with warnings denied.
 // The Rust steps run once over the workspace rather than per crate: the builtins run per manifest,
 // which fails on the virtual root manifest.
 local linters = new Mapping<String, Step> {
@@ -48,6 +49,15 @@ local scopes = List(
 local pushed = new Mapping<String, Step> {
     ["commits"] {
         check = #"scripts/commits.sh range "${HK_FROM_REF:-}" "${HK_TO_REF:-HEAD}""#
+    }
+    ["deny"] {
+        check = "mise run deny"
+    }
+    ["vet"] {
+        check = "mise run vet"
+    }
+    ["deps"] {
+        check = "mise run deps:check"
     }
     ["doc"] {
         check = "mise run doc"
