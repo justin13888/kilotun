@@ -1,0 +1,19 @@
+# Security
+
+## Reporting a vulnerability
+
+Use GitHub's [private vulnerability reporting](https://github.com/justin13888/kilotun/security/advisories/new). Please don't open a public issue. You'll get an answer within a week, and the advisory is published with the fix.
+
+There are no releases yet. A flaw in the design is as welcome as one in code: the README is the spec under review.
+
+## Design decisions a reviewer should know
+
+The README holds the reasons; these are the choices that aren't obvious from the outside.
+
+- **Two families for every kind of key, never ML-KEM alone.** Static keys are ML-KEM-1024 and Classic McEliece, ephemeral keys X25519 and ML-KEM-1024, all in one KDF chain ([Key exchange](README.md#key-exchange), [Why two static KEMs](README.md#why-two-static-kems)).
+- **Never a classical-only session.** Until a post-quantum PSK exists, WireGuard holds a random PSK no peer knows, so every handshake fails; availability is the cost ([Rotation and recovery](README.md#rotation-and-recovery)).
+- **PSKs live only in RAM.** A restart always needs a fresh exchange, and a stolen disk opens no recorded traffic.
+- **The recovery path is hostile by assumption.** It can delay or drop the exchange, never complete it or learn the PSK; the listener is silent without a MAC and keeps no state before the initiator is authenticated ([The open port](README.md#the-open-port)).
+- **The OS clock is checked, not trusted.** Schedules run on the monotonic clock and wall time comes from NTS ([Time](README.md#time)).
+- **No negotiation.** A version number changes the whole suite at once ([Non-goals](README.md#non-goals)).
+- **Process and supply chain.** No root beyond `CAP_NET_ADMIN`, locked memory, no core dumps; audited crates under cargo-vet and cargo-deny ([Hardening](README.md#hardening)).
