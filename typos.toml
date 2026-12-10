@@ -2,3 +2,7 @@
 # cargo-vet's generated files are not.
 [files]
 extend-exclude = ["LICENSE-*", "Cargo.lock", "mise.lock", "target/", "supply-chain/"]
+
+[default.extend-words]
+# hax, Cryspen's tool for verifying Rust code, which libcrux's ML-KEM is verified with.
+hax = "hax"
