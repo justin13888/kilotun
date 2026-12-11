@@ -1,0 +1,217 @@
+(* kilotun v1: the exchange of docs/spec/exchange.md, in ProVerif.
+ *
+ * Preprocessed with cpp. scripts/model.sh runs it once per scenario in docs/model/scenarios.tsv,
+ * each a set of these defines:
+ *   BREAK_MLKEM, BREAK_CM, BREAK_X25519   the attacker recovers any secret key of that family
+ *                                         from its public key: modelled by publishing each
+ *                                         honest secret key of the family as it is made, which
+ *                                         is the same power and keeps ProVerif fast (a
+ *                                         destructor inverting public keys slows every
+ *                                         unification tenfold)
+ *   LEAK_I, LEAK_R                        that peer's static secret keys are public from the start
+ *   FORWARD                               both peers' static secret keys become public in phase 1
+ *
+ * What is abstracted, and why it is sound for these queries, is in docs/model/README.md.
+ *)
+
+channel c.
+
+(* ---- Primitives ---- *)
+
+const G: bitstring.
+const empty: bitstring.
+
+(* ML-KEM-1024: a key pair from a secret; encapsulation under randomness r. *)
+fun mpk(bitstring): bitstring.
+fun mct(bitstring, bitstring): bitstring.
+fun mss(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, r: bitstring; mdecaps(sk, mct(mpk(sk), r)) = mss(mpk(sk), r).
+
+(* Classic McEliece 6688128, the same shape. *)
+fun cpk(bitstring): bitstring.
+fun cct(bitstring, bitstring): bitstring.
+fun css(bitstring, bitstring): bitstring.
+reduc forall sk: bitstring, r: bitstring; cdecaps(sk, cct(cpk(sk), r)) = css(cpk(sk), r).
+
+(* X25519 as Diffie-Hellman over G. *)
+fun exp(bitstring, bitstring): bitstring.
+equation forall x: bitstring, y: bitstring; exp(exp(G, x), y) = exp(exp(G, y), x).
+
+(* The chain: mix and key are random oracles. *)
+fun mix(bitstring, bitstring, bitstring): bitstring.
+fun kdf(bitstring, bitstring): bitstring.
+fun hash(bitstring): bitstring.
+
+(* AEAD: opening needs the key and the associated data. *)
+fun aead(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, m: bitstring, ad: bitstring; aead_open(k, aead(k, m, ad), ad) = m.
+
+(* Labels, as in exchange.md. *)
+const PROTOCOL, L_RESPONDER, L_IEPHEMERAL, L_RMLKEM, L_RCM, L_IID, L_REPHEMERAL, L_DH,
+      L_EMLKEM, L_IMLKEM, L_ICM, L_BISCUIT, L_RAUTH, L_ICONF, L_PSK, L_ACK, L_PID: bitstring.
+
+(* ---- Configuration ---- *)
+
+(* The peers R knows: peer ID and static public keys. *)
+table peers(bitstring, bitstring, bitstring).
+(* Biscuit numbers R has accepted. *)
+
+(* Probes: each is sent sealed under an installed PSK, so it stays secret iff the PSK does. *)
+free secret_i: bitstring [private].
+free secret_r: bitstring [private].
+
+(* ---- Events ---- *)
+
+event IConf(bitstring, bitstring, bitstring).    (* I sent InitConf: pid_I, pid_R, psk *)
+event IInstall(bitstring, bitstring, bitstring). (* I installed on Ack *)
+event RInstall(bitstring, bitstring, bitstring). (* R installed on InitConf *)
+event RInstallHonest(bitstring, bitstring).     (* ... for the honest initiator: pid_R, psk *)
+
+(* ---- Queries ---- *)
+
+(* 1, 2: an honest pair's PSK, as installed by I and by R, stays secret. *)
+query attacker(secret_i).
+query attacker(secret_r).
+(* 3: R installs a PSK for honest I only if I sent InitConf with the same PSK, once per InitConf:
+   authentication of I, agreement on the PSK, and no replay. (For the attacker's own peer X there
+   is no honest InitConf to correspond to.) *)
+query pi: bitstring, pr: bitstring, k: bitstring;
+  inj-event(RInstallHonest(pr, k)) ==> inj-event(IConf(pi, pr, k)).
+(* 4: I installs a PSK only if R installed the same one: authentication of R, and agreement. *)
+query pi: bitstring, pr: bitstring, k: bitstring;
+  event(IInstall(pi, pr, k)) ==> event(RInstall(pi, pr, k)).
+
+(* ---- Processes ---- *)
+
+let Initiator(skm_i: bitstring, skc_i: bitstring, pid_i: bitstring,
+              mpk_r: bitstring, cpk_r: bitstring, pid_r: bitstring) =
+  new sidi: bitstring;
+  new xe: bitstring;
+  new me: bitstring;
+  new r1: bitstring;
+  new r2: bitstring;
+  let xpk_e = exp(G, xe) in
+  let mpk_e = mpk(me) in
+#ifdef BREAK_X25519
+  out(c, xe);
+#endif
+#ifdef BREAK_MLKEM
+  out(c, me);
+#endif
+  let ck1 = mix(hash(PROTOCOL), L_RESPONDER, pid_r) in
+  let ck2 = mix(ck1, L_IEPHEMERAL, (sidi, xpk_e, mpk_e)) in
+  let ct1 = mct(mpk_r, r1) in
+  let ck3 = mix(ck2, L_RMLKEM, (ct1, mss(mpk_r, r1))) in
+  let ct2 = cct(cpk_r, r2) in
+  let ck4 = mix(ck3, L_RCM, (ct2, css(cpk_r, r2))) in
+  let id = aead(kdf(ck4, L_IID), pid_i, empty) in
+  let ck5 = mix(ck4, L_IID, id) in
+  out(c, (sidi, xpk_e, mpk_e, ct1, ct2, id));
+  in(c, (=sidi, xpk_r: bitstring, ct3: bitstring, ct4: bitstring, ct5: bitstring,
+         biscuit: bitstring, auth: bitstring));
+  let ck6 = mix(ck5, L_REPHEMERAL, xpk_r) in
+  let ck7 = mix(ck6, L_DH, exp(xpk_r, xe)) in
+  let ck8 = mix(ck7, L_EMLKEM, (ct3, mdecaps(me, ct3))) in
+  let ck9 = mix(ck8, L_IMLKEM, (ct4, mdecaps(skm_i, ct4))) in
+  let ck10 = mix(ck9, L_ICM, (ct5, cdecaps(skc_i, ct5))) in
+  let ck11 = mix(ck10, L_BISCUIT, biscuit) in
+  if aead_open(kdf(ck11, L_RAUTH), auth, empty) = empty then
+  let ck12 = mix(ck11, L_RAUTH, auth) in
+  let conf = aead(kdf(ck12, L_ICONF), empty, empty) in
+  let ck13 = mix(ck12, L_ICONF, conf) in
+  let psk = kdf(ck13, L_PSK) in
+  event IConf(pid_i, pid_r, psk);
+  out(c, (sidi, biscuit, conf));
+  in(c, (=sidi, ack: bitstring));
+  if aead_open(kdf(ck13, L_ACK), ack, empty) = empty then
+  event IInstall(pid_i, pid_r, psk);
+  out(c, aead(psk, secret_i, empty)).
+
+(* R. The code keeps nothing between RespHello and InitConf: what it needs is sealed in the
+   biscuit, and a biscuit counter is accepted once. ProVerif can't treat a table lookup and
+   insertion as one atomic step, so "accepted once" is modelled as the session that minted n
+   being the only one that accepts it: R reads its state back from the biscuit it receives, as
+   the code does, but only a biscuit carrying this session's n. *)
+let Responder(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstring,
+              pid_honest: bitstring) =
+  in(c, (sidi: bitstring, xpk_e: bitstring, mpk_e: bitstring, ct1: bitstring, ct2: bitstring,
+         id: bitstring));
+  let ck1 = mix(hash(PROTOCOL), L_RESPONDER, pid_r) in
+  let ck2 = mix(ck1, L_IEPHEMERAL, (sidi, xpk_e, mpk_e)) in
+  let ck3 = mix(ck2, L_RMLKEM, (ct1, mdecaps(skm_r, ct1))) in
+  let ck4 = mix(ck3, L_RCM, (ct2, cdecaps(skc_r, ct2))) in
+  let pid_i = aead_open(kdf(ck4, L_IID), id, empty) in
+  let ck5 = mix(ck4, L_IID, id) in
+  get peers(=pid_i, mpk_i, cpk_i) in
+  new xr: bitstring;
+  new r3: bitstring;
+  new r4: bitstring;
+  new r5: bitstring;
+  new n: bitstring;
+  let xpk_r = exp(G, xr) in
+#ifdef BREAK_X25519
+  out(c, xr);
+#endif
+  let ck6 = mix(ck5, L_REPHEMERAL, xpk_r) in
+  let ck7 = mix(ck6, L_DH, exp(xpk_e, xr)) in
+  let ct3 = mct(mpk_e, r3) in
+  let ck8 = mix(ck7, L_EMLKEM, (ct3, mss(mpk_e, r3))) in
+  let ct4 = mct(mpk_i, r4) in
+  let ck9 = mix(ck8, L_IMLKEM, (ct4, mss(mpk_i, r4))) in
+  let ct5 = cct(cpk_i, r5) in
+  let ck10 = mix(ck9, L_ICM, (ct5, css(cpk_i, r5))) in
+  let biscuit = (n, aead(bk, (pid_i, ck10), sidi)) in
+  let ck11 = mix(ck10, L_BISCUIT, biscuit) in
+  let auth = aead(kdf(ck11, L_RAUTH), empty, empty) in
+  out(c, (sidi, xpk_r, ct3, ct4, ct5, biscuit, auth));
+
+  (* InitConf to Ack. *)
+  in(c, (=sidi, biscuit_in: bitstring, conf: bitstring));
+  let (=n, sealed: bitstring) = biscuit_in in
+  let (pid_b: bitstring, ck10_b: bitstring) = aead_open(bk, sealed, sidi) in
+  let ck11_b = mix(ck10_b, L_BISCUIT, biscuit_in) in
+  let auth_b = aead(kdf(ck11_b, L_RAUTH), empty, empty) in
+  let ck12 = mix(ck11_b, L_RAUTH, auth_b) in
+  if aead_open(kdf(ck12, L_ICONF), conf, empty) = empty then
+  let ck13 = mix(ck12, L_ICONF, conf) in
+  let psk = kdf(ck13, L_PSK) in
+  event RInstall(pid_b, pid_r, psk);
+  if pid_b = pid_honest then (
+    event RInstallHonest(pid_r, psk);
+    out(c, (sidi, aead(kdf(ck13, L_ACK), empty, empty)));
+    out(c, aead(psk, secret_r, empty))
+  ) else
+    out(c, (sidi, aead(kdf(ck13, L_ACK), empty, empty))).
+
+process
+  new skm_i: bitstring; new skc_i: bitstring;
+  new skm_r: bitstring; new skc_r: bitstring;
+  new skm_x: bitstring; new skc_x: bitstring;
+  new bk: bitstring;
+  let pid_i = hash((L_PID, mpk(skm_i), cpk(skc_i))) in
+  let pid_r = hash((L_PID, mpk(skm_r), cpk(skc_r))) in
+  let pid_x = hash((L_PID, mpk(skm_x), cpk(skc_x))) in
+  out(c, (mpk(skm_i), cpk(skc_i), mpk(skm_r), cpk(skc_r)));
+  (* X is a third peer R also knows, run by the attacker. *)
+  out(c, (skm_x, skc_x));
+  insert peers(pid_i, mpk(skm_i), cpk(skc_i));
+  insert peers(pid_x, mpk(skm_x), cpk(skc_x));
+#ifdef BREAK_MLKEM
+  out(c, (skm_i, skm_r));
+#endif
+#ifdef BREAK_CM
+  out(c, (skc_i, skc_r));
+#endif
+#ifdef LEAK_I
+  out(c, (skm_i, skc_i));
+#endif
+#ifdef LEAK_R
+  out(c, (skm_r, skc_r));
+#endif
+  (
+    (! Initiator(skm_i, skc_i, pid_i, mpk(skm_r), cpk(skc_r), pid_r))
+  | (! Responder(skm_r, skc_r, pid_r, bk, pid_i))
+#ifdef FORWARD
+  | (phase 1; out(c, (skm_i, skc_i, skm_r, skc_r)))
+#endif
+  )

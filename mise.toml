@@ -17,6 +17,8 @@ cargo-deny = "0.22.3"
 "github:mozilla/cargo-vet" = "0.10.4"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 "github:taiki-e/cargo-hack" = "0.6.48"
+# The state machine model checker, TLC, runs on the JVM
+java = "temurin-21.0.13+9.0.LTS"
 # Linters
 taplo = "0.10.0"
 typos = "1.53.0"
@@ -83,6 +85,20 @@ run = [
   "cargo hack check --rust-version --workspace --all-targets --all-features --locked",
 ]
 
+[tasks.model]
+description = "Run the formal models: ProVerif scenarios and TLC, each result checked"
+run = "scripts/model.sh"
+
+[tasks."bench:dataplane"]
+description = "Benchmark WireGuard implementations between two namespaces (docs/decisions/0003)"
+run = ["scripts/bench/dataplane.sh tools", "scripts/bench/dataplane.sh run"]
+
+[tasks."bench:primitives"]
+description = "Time the candidate primitives and check implementations agree (docs/decisions/0002)"
+dir = "scripts/bench/primitives"
+env = { CARGO_TARGET_DIR = "../../../target/bench/primitives" }
+run = "cargo run --release --locked"
+
 [tasks."deps:check"]
 description = "Every direct dependency has a row in DEPENDENCIES.md"
 run = "scripts/deps-ledger.sh"
@@ -109,4 +125,5 @@ run = [
   "mise run test",
   "mise run doc",
   "mise run msrv",
+  "mise run model",
 ]

@@ -1,0 +1,20 @@
+# Each scenario: a name, its cpp defines, and the expected result of queries 1 to 4 in kilotun.pv
+# (secret_i, secret_r, R authenticates I, I authenticates R). An unexpected "true" is as much a
+# failure as an unexpected "false": it would mean the model can't see an attack it should.
+# Status "checked" runs in `mise run model`; "open" doesn't yet terminate (README, Open) and is
+# skipped unless named.
+name	defines	expect	status
+honest	-	true true true true	checked
+break-mlkem	BREAK_MLKEM	true true true true	open
+break-cm	BREAK_CM	true true true true	open
+break-x25519	BREAK_X25519	true true true true	checked
+break-mlkem-x25519	BREAK_MLKEM BREAK_X25519	true true true true	open
+break-cm-x25519	BREAK_CM BREAK_X25519	true true true true	open
+break-mlkem-cm	BREAK_MLKEM BREAK_CM	false false false false	open
+break-all	BREAK_MLKEM BREAK_CM BREAK_X25519	false false false false	open
+forward	FORWARD	true true true true	checked
+forward-break-mlkem	FORWARD BREAK_MLKEM	true true true true	open
+forward-break-x25519	FORWARD BREAK_X25519	true true true true	checked
+forward-break-mlkem-x25519	FORWARD BREAK_MLKEM BREAK_X25519	false false true true	open
+kci-r	LEAK_R	false true true false	open
+kci-i	LEAK_I	true false false true	open
