@@ -1,0 +1,27 @@
+# Candidate primitives for the crate review (docs/decisions/0002-crates.md): timings, and
+# cross-implementation agreement. Not part of the workspace, not shipped, not vetted: it only
+# measures. `cargo run --release` from this directory.
+[package]
+name = "kilotun-primitives-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+libcrux-ml-kem = "=0.0.13"
+libcrux-curve25519 = "=0.0.11"
+aws-lc-rs = "=1.19.0"
+x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
+classic-mceliece-rust = { version = "=3.1.0", default-features = false, features = [
+  "mceliece6688128",
+  "zeroize",
+  "alloc",
+] }
+pqcrypto-classicmceliece = "=0.2.1"
+pqcrypto-traits = "=0.3.5"
+rand = "0.8"
+
+[profile.release]
+debug = false
