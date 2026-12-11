@@ -13,8 +13,8 @@ repository = "https://github.com/justin13888/kilotun"
 authors = ["Justin Chung"]
 keywords = ["wireguard", "post-quantum", "key-exchange", "vpn", "cryptography"]
 categories = ["cryptography", "network-programming"]
-# Releases are signed reproducible binaries, not crates on crates.io.
-publish = false
+# Both crates go to crates.io; binaries go to the GitHub release (docs/decisions/0004-releases.md).
+publish = true
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

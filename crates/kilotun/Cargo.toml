@@ -11,5 +11,11 @@ keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
 
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+kilotun-proto = { version = "0.0.0", path = "../kilotun-proto" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
 [lints]
 workspace = true
