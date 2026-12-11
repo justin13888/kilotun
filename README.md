@@ -4,7 +4,7 @@ kilotun is WireGuard whose preshared key (PSK) a small Rust daemon replaces on a
 
 It's for a link between two hosts that must stay private against someone who records traffic today and breaks one family of cryptography later, while trusting nothing in between: not the network, not an overlay's coordination server, not the clock. One daemon per host, one config file, no coordination server.
 
-> **Status: design.** Nothing is built yet; this README is the spec under review.
+> **Status: specified, not built.** This README is the design and its reasons; [docs/spec](docs/spec/README.md) is the normative protocol, [docs/model](docs/model/README.md) its formal model, and [docs/decisions](docs/decisions/README.md) what was settled by measurement. Nothing is released yet.
 
 ## Why
 
@@ -36,23 +36,14 @@ kilotun MUST:
 
 - **Two roles.** The responder has a public address and listens on one WireGuard UDP port. The initiator may sit behind NAT with an ephemeral address, and only dials out. The initiator knows the responder's address; the responder learns the initiator's current address from its authenticated packets, as WireGuard's roaming does ([WireGuard][wg-home]), and the initiator's persistent keepalive holds its NAT mapping open so the responder can send while the link is idle ([WireGuard quick start][wg-quickstart]). So the initiator starts every WireGuard handshake, every key exchange and every recovery.
 - **The exchange runs inside the tunnel**, so steady-state rotation needs no other port.
-- **Recovery** runs the same exchange when the tunnel itself is down, over a path treated as hostile, and only the responder listens. With a userspace data plane it shares the one WireGuard UDP port and needs no second path; with kernel WireGuard it keeps a separate listener on a second path, for example an overlay network or another public address ([Decisions](#decisions)).
+- **Recovery** runs the same exchange when the tunnel itself is down, over a path treated as hostile, and only the responder listens: on a second UDP port, on the public address or another path such as an overlay network ([Data plane](#data-plane)).
 - **One daemon per host** owns all coordination: the key exchange, PSK rotation, peer config, health and recovery.
 
 ### Data plane
 
-Kernel WireGuard or a userspace implementation, chosen per deployment by a benchmark on its target hardware: the kernel if it is faster there, otherwise userspace. Nobody's numbers transfer. Tailscale's wireguard-go beat the kernel on their hardware, by a little on bare metal and by nearly three times on a cloud VM, once TUN offloads and UDP GSO/GRO were in ([Tailscale][tailscale]). That's a 2023 result on other CPUs and kernels.
+Kernel WireGuard, which kilotun configures over netlink ([decision 0003](docs/decisions/0003-data-plane.md)). A benchmark of the kernel, wireguard-go, GotaTun and boringtun on one host put wireguard-go far ahead only while UDP "super-packets" crossed a veth pair whole, which no physical link allows; with every datagram crossing as itself the kernel matched it, and no Rust implementation, the only kind kilotun could embed, came close. The kernel needs no extra process and brings its own handshake rate limits.
 
-| | Kernel WireGuard | wireguard-go | boringtun |
-| --- | --- | --- | --- |
-| Where it runs | In the kernel, configured over netlink | Userspace, Go, over TUN | Userspace, Rust, over TUN |
-| Who maintains it | The kernel | WireGuard's authors; Tailscale's offload work upstream | Cloudflare; the README says it is being restructured ([boringtun][boringtun]) |
-| kilotun's control | PSK and peers set through netlink; the daemon can't see inside a handshake | Only through a Go process boundary | One Rust binary; the daemon owns every packet |
-| What it buys | No extra process on the packet path; the kernel's own handshake rate limits | Fast with offloads, per Tailscale | One port carries the recovery exchange too; NTS time can feed WireGuard's timestamps |
-
-The last row is the real trade-off. A userspace data plane lets the WireGuard port also answer kilotun's own message types, so recovery shares that port and needs no second path. With the kernel, recovery keeps a separate listener on a second path ([Decisions](#decisions)).
-
-The benchmark needs no kilotun: plain WireGuard with the same fixed PSK and MTU for each implementation, offloads on wherever supported, parallel iperf3 streams in both directions, repeated over a day. It records throughput, CPU per core on both ends, retransmits and receive-buffer drops. The kernel wins if its median beats the best userspace implementation's beyond the runs' spread.
+The cost: the kernel's WireGuard port can't answer kilotun's messages, so recovery has a listener of its own on a second UDP port, and WireGuard's timestamps come from the OS clock ([Time](#time)). A deployer can rerun the benchmark on their own hardware ([`scripts/bench`](scripts/bench/)); an embeddable implementation with offloads would reopen the question.
 
 ### Key exchange
 
@@ -62,7 +53,7 @@ WireGuard mixes the PSK into its handshake only ([WireGuard protocol][wg-protoco
 - **Ephemeral keys: X25519 and ML-KEM-1024.** Each exchange makes a fresh key pair of each, then deletes them. They give forward secrecy.
 - **One KDF chain** absorbs every shared secret, every public key and every ciphertext, in order. The output is secret if any one input is.
 
-A passive attacker who recorded an exchange must break both static KEMs or both ephemeral ones: McEliece and ML-KEM, or ML-KEM and X25519. One who later steals both peers' static keys still needs ML-KEM and X25519. One who wants to impersonate a peer must recover both of its static private keys, from two families. WireGuard's handshake then mixes this PSK with its own X25519 keys.
+A passive attacker who recorded an exchange must break all three families: every shared secret enters the chain, and the PSK is secret if any one is. One who later steals both peers' static keys still needs ML-KEM and X25519. One who wants to impersonate a peer must recover both of its static private keys, from two families. WireGuard's handshake then mixes this PSK with its own X25519 keys.
 
 #### Why two static KEMs
 
@@ -91,7 +82,7 @@ Sizes in bytes. Speeds are measured by the crate review, not compared here.
 | Ciphertext | 32 | 1568 | 208 | 14,421 | 21,696 |
 | Standard | RFC 7748 | FIPS 203 | ISO/IEC only; BSI now advises against new use | Selected by NIST, no draft yet | ISO/IEC; named by BSI |
 
-The exchange, initiator I and responder R. The spec fixes the exact contents.
+The exchange, initiator I and responder R; [the spec](docs/spec/exchange.md) fixes every byte.
 
 1. **InitHello**, I to R: I's fresh ML-KEM-1024 and X25519 public keys, encapsulations to both of R's static keys, and I's identity encrypted under what they give. Padded so no reply is larger. Its mac1 is keyed by a hash of R's static public keys.
 2. **RespHello**, R to I: an encapsulation to I's ephemeral ML-KEM key, R's fresh X25519 public key, encapsulations to both of I's static keys, and R's state sealed into a biscuit under a key only R knows. R keeps nothing.
@@ -105,18 +96,18 @@ Under load, R answers InitHello with a cookie instead, and I repeats with mac2: 
 
 - **Epochs.** The initiator starts an exchange on a fixed schedule on the monotonic clock. Each exchange yields PSK n+1 from the chain and the epoch number. The interval is set against WireGuard's own rekey timers ([Left to measure](#left-to-measure)).
 - **Install.** The responder installs PSK n+1 when InitConf checks out, and acknowledges inside the tunnel; the initiator installs it on the acknowledgement. The live WireGuard session keeps its current keys meanwhile, so a switch costs no packets.
-- **Forward secrecy in practice.** Ephemeral keys and every PSK older than n-1 are zeroized. PSK n-1 is kept for one epoch only, as the desync fallback. Nothing is written to disk.
+- **Forward secrecy in practice.** Ephemeral keys are zeroized when their exchange ends, and a PSK when it is replaced. The one exception is the desync fallback: a PSK the initiator sent in InitConf whose acknowledgement never came, which the responder may have installed; it is kept until the next exchange completes. Nothing is written to disk.
 - **Replay.** InitHello carries no timestamp. A replayed one costs the responder a reply and no state, and the exchange can't complete without the initiator's ephemeral private key, so a tampered clock can't lock a peer out: the state-disruption attack Rosenpass's paper describes.
 
-The exchange can't run inside the tunnel in three cases, and recovery breaks each, over the WireGuard port with a userspace data plane or the second path with the kernel's:
+The exchange can't run inside the tunnel in three cases, and recovery breaks each:
 
 | Case | Why the tunnel can't carry the exchange | What kilotun does |
 | --- | --- | --- |
 | First start | No PSK yet, so no session | The initiator runs the exchange over the recovery path |
 | Restart or reboot of either end | PSKs live only in RAM, so the restarted end has none | The initiator runs recovery, whichever end restarted |
-| Desync: one end switched epochs, the other didn't, and the session expired before they agreed | Every handshake fails | Try PSK n-1; if that fails too, run recovery |
+| Desync: the responder installed the next PSK, the initiator never saw the acknowledgement, and the session expired | Every handshake fails | Try the unacknowledged PSK; if that fails too, run recovery |
 
-**When the responder restarts**, it comes back holding only an unknown random PSK, so the initiator's next handshake fails. The initiator treats that as a desync: it tries PSK n-1, then runs recovery and installs the new PSK on both ends. Its keepalive means the next handshake comes due on WireGuard's own schedule even on an idle link; the spec fixes the bound on that gap. If the initiator restarts, it runs recovery as soon as it starts; if both do, it starts as on first start.
+**When the responder restarts**, it comes back holding only an unknown random PSK, so the initiator's next handshake fails. The initiator finds out at its next in-tunnel exchange, which fails, or when handshakes stop, and runs recovery, which installs a new PSK on both ends. Its keepalive means handshakes come due even on an idle link; [the spec](docs/spec/state-machine.md#desync-and-recovery) fixes the bound. If the initiator restarts, it runs recovery as soon as it starts; if both do, it starts as on first start.
 
 **The tunnel never comes up classical.** Until a post-quantum PSK exists, the daemon sets a random PSK no peer knows: every handshake fails, the port stays silent, and no session forms on X25519 alone. The cost is availability: with the recovery path down too, the tunnel stays down and the daemon's health says why.
 
@@ -133,7 +124,7 @@ What WireGuard already does ([WireGuard protocol][wg-protocol]):
 
 The public key is not a secret; assume an attacker has it. A flood of valid-mac1 initiations then costs the responder cookie replies, not handshakes. Where the peer's addresses are known, a host firewall can admit only them.
 
-What kilotun adds for recovery, on the WireGuard port or its own listener, the same properties for a heavier exchange:
+What kilotun adds for recovery, on its own listener, the same properties for a heavier exchange:
 
 - **Silent without its own mac1**, keyed by a hash of the responder's static keys.
 - **A stateless cookie before any post-quantum work**, bound to the source address, so a flood costs a MAC per packet.
@@ -146,7 +137,7 @@ What kilotun adds for recovery, on the WireGuard port or its own listener, the s
 The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers run by independent operators with a quorum of two, and never trusts the OS clock alone.
 
 - **Schedules run on the monotonic clock.** Epochs, retries and rate limits never need wall time, so a stepped clock can't stop rotation.
-- **Wall time is checked, not trusted.** The daemon reports when the OS clock strays from its NTS view. That matters because WireGuard's replay check uses timestamps: a responder that once saw a timestamp far in the future refuses every later handshake ([Rosenpass whitepaper][rosenpass]). With a userspace data plane, the daemon feeds WireGuard its NTS time instead.
+- **Wall time is checked, not trusted.** The daemon reports when the OS clock strays from its NTS view. That matters because WireGuard's replay check uses timestamps: a responder that once saw a timestamp far in the future refuses every later handshake ([Rosenpass whitepaper][rosenpass]). The kernel takes its timestamps from the OS clock, so when a recovery installs a PSK, the responder re-adds the peer, which clears the stored timestamp: a stepped clock costs one recovery, not an outage.
 - **Cold start.** As with chrony's `nocerttimecheck`, the first NTS key exchange may skip the certificate's date check; two servers must still agree.
 - **NTS down:** rotation continues, and the daemon's health says so.
 
@@ -163,18 +154,17 @@ What a deployer needs to begin. No release is published yet.
 
 **Roles.** Each tunnel has one of each:
 
-- **Responder:** a public address and one UDP port open to the world, WireGuard's. With the kernel data plane, also the recovery listener on a second path.
+- **Responder:** a public address and two UDP ports open to the world: WireGuard's, and kilotun's recovery listener.
 - **Initiator:** outbound UDP only, with persistent keepalive; no inbound port.
 
-**Keys.** Each host generates its own static ML-KEM-1024, Classic McEliece and WireGuard X25519 key pairs in RAM, and keeps the private keys readable by root only and out of every log. Public keys are exchanged out of band. A McEliece public key is about 1 MB, so each peer's public keys are files the config references, optionally pinned by hash.
+**Keys.** Each host generates its own static ML-KEM-1024, Classic McEliece and WireGuard X25519 key pairs in RAM, and keeps the private keys readable only by the daemon's user and out of every log. Public keys are exchanged out of band. A McEliece public key is about 1 MB, so each peer's public keys are files the config references, optionally pinned by hash.
 
-**Config.** One file. A sketch; the spec fixes names and formats:
+**Config.** One file. A sketch; [the spec](docs/spec/config.md) fixes names and formats:
 
 ```toml
 role = "initiator"                    # or "responder"
 interface = "wg0"
-listen = 51820                        # responder only
-private_keys = "/etc/kilotun/private" # root-only
+private_keys = "/etc/kilotun/private" # owner-only
 health_socket = "/run/kilotun/health.sock"
 
 [nts]
@@ -182,16 +172,16 @@ servers = ["nts.a.example", "nts.b.example", "nts.c.example"] # independent oper
 quorum = 2
 
 [[peer]] # a list, though it accepts one peer for now
-id = "responder"
-endpoint = "203.0.113.10:51820"       # initiator only
-recovery = "100.64.0.1:51821"         # kernel data plane only
-wireguard_public = "<base64>"
-mlkem_public = "/etc/kilotun/peers/responder/mlkem.pub"
-mceliece_public = "/etc/kilotun/peers/responder/mceliece.pub"
+name = "responder"
+public_keys = "/etc/kilotun/peers/responder" # mlkem.pub, mceliece.pub, wireguard.pub
 mceliece_sha256 = "<hex>"             # optional pin
+endpoint = "203.0.113.10:51820"       # initiator only
+recovery = "203.0.113.10:51822"       # initiator only
+tunnel_address = "10.0.0.1"
+allowed_ips = ["10.0.0.1/32"]
 ```
 
-**Host.** Linux. The daemon needs only `CAP_NET_ADMIN`; run it from a systemd unit with sandboxing, a seccomp filter, `LimitCORE=0` and a `LimitMEMLOCK` large enough for its keys. The firewall admits the WireGuard port, and the recovery listener if used, only from the peer's addresses where they're known.
+**Host.** Linux. The daemon needs only `CAP_NET_ADMIN`; run it from a systemd unit with sandboxing, a seccomp filter, `LimitCORE=0` and a `LimitMEMLOCK` large enough for its keys. The firewall admits the WireGuard port, and on the responder the recovery listener, only from the peer's addresses where they're known.
 
 **Time.** NTS servers from several independent operators, quorum two. Allow egress TCP 4460 (NTS key exchange) and UDP 123.
 
@@ -207,17 +197,19 @@ mceliece_sha256 = "<hex>"             # optional pin
 
 ## Verification
 
-**Formal model.** A ProVerif model of the spec, in this repo and run in CI. Each KEM is modelled with a compromise oracle, so the queries must hold with any one family broken:
+**Formal model** ([docs/model](docs/model/README.md), run in CI). A ProVerif model of the exchange, with a break switch for each family, so each query must hold with any one family broken, and must fail exactly where the design says it should:
 
 - secrecy of every epoch's PSK, and forward secrecy after both static keys leak;
 - mutual authentication, agreement on the epoch, and resistance to key-compromise impersonation;
 - no PSK from a replayed, reordered or altered message, including over the recovery path.
 
-Tamarin takes the epoch and recovery state machine only if ProVerif can't express it ([Left to measure](#left-to-measure)). The model is the audit target: the spec stays only as large as the model can cover.
+So far ProVerif finishes the scenarios with no family broken, with X25519 broken, and with both static keys leaked afterwards; those with a KEM family broken or a static key leaked from the start don't yet terminate, and must before v0.1.0 ([open](docs/model/README.md#open)).
+
+A TLA+ model of the epoch and recovery state machine, checked by TLC: no session on a PSK nobody exchanged, and after any finite run of faults the tunnel comes back by itself. The models are the audit target: the spec stays only as large as they can cover ([decision 0001](docs/decisions/0001-formal-tools.md)).
 
 **Failure behaviour.** Each scenario has a test, and each must pass before kilotun carries real traffic:
 
-- **PSK desync** (one end installs the next epoch, the other doesn't): the handshake fails, the daemon falls back to PSK n-1, then runs recovery and installs a fresh PSK on both ends, within the spec's recovery bound and with no human step.
+- **PSK desync** (the responder installs the next epoch, the initiator doesn't): the handshake fails, the initiator falls back to the unacknowledged PSK, then runs recovery and installs a fresh PSK on both ends, within the spec's recovery bound and with no human step.
 - **Daemon restart or host reboot**, either end: no PSK survives; the initiator runs recovery; a capture during the gap shows no data under a classical-only or stale PSK.
 - **OS clock stepped an hour back, then forward**, on one end: the daemon's NTS time keeps its schedule and its health names the offset; WireGuard's timestamp check is the only part that sees the OS clock, and recovery brings the tunnel back if it refuses handshakes.
 - **Hostile recovery path** (a proxy that replays, reorders, truncates and rewrites): every altered or replayed message is dropped silently, no PSK is installed from it, the rejected-packet counter rises, and a clean exchange succeeds once one gets through.
@@ -237,9 +229,7 @@ A crate review picks each crate, records its audit or verification, and pins it 
 3. maintained, with a security policy;
 4. pure Rust over a foreign-function boundary, other things being equal.
 
-Starting candidates: [libcrux-ml-kem][libcrux] (verified with hax) or [aws-lc-rs][aws-lc-rs] (its FIPS build is in NIST validation) for ML-KEM-1024, and libcrux, aws-lc-rs or x25519-dalek for X25519; [classic-mceliece-rust][cm-rust] (a port of the reference code, unaudited) or liboqs for Classic McEliece; SHA-3 or HKDF from the same library for the KDF; ChaCha20-Poly1305 for the biscuit and identity encryption; an NTS client from [ntpd-rs][ntpd-rs]'s protocol code if it can be embedded; boringtun or the kernel's netlink interface for the data plane.
-
-No audited pure-Rust Classic McEliece was found. The crate review decides between classic-mceliece-rust, reviewed, and liboqs through FFI. If FFI, one small wrapper module gets a scoped, documented exception to the workspace's `unsafe_code = "forbid"`, and no other code does ([Decisions](#decisions)).
+The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM-1024 (proved with hax), X25519, HKDF-SHA256, ChaCha20-Poly1305 and BLAKE2s (HACL\*, proved in F\*), ntp-proto for NTS, and zeroize for secret memory, each pinned and checked against an independent implementation. No audited Classic McEliece exists in any language; the decision measures the two candidates, a pure-Rust port and PQClean's C behind a safe API, and leaves the choice open.
 
 ## Non-goals
 
@@ -253,18 +243,16 @@ No audited pure-Rust Classic McEliece was found. The crate review decides betwee
 
 - **Peers** (2026-12-10). Exactly two per tunnel, one initiator and one responder; the spec and the model cover two. The design keeps headroom for many-to-many later, a full overlay: per-peer state keyed by a peer ID, the config a list of peers even while it accepts one, and no message format that assumes a single peer. Two is what's needed now and what a model can cover; the headroom avoids a format break later.
 - **Oversized messages** (2026-12-10). kilotun's own fragments: datagrams of at most 1200 bytes, each with its own MAC, and a bounded reassembly buffer per peer. Never IP fragmentation, which hostile paths drop and floods abuse.
-- **Recovery on the WireGuard port** (2026-12-10). With a userspace data plane, recovery shares the one WireGuard UDP port and needs no second path; with kernel WireGuard, recovery keeps a separate listener on a second path. One open port is less to defend, and the kernel's port can't answer kilotun's messages.
+- **Recovery on its own port** (2026-12-11, superseding 2026-12-10's recovery on the WireGuard port). Kernel WireGuard was chosen ([decision 0003](docs/decisions/0003-data-plane.md)), and its port can't answer kilotun's messages, so the responder opens a second UDP port, with the same defences.
 - **External review** (2026-12-10). An independent review of the spec, the formal model and the code is required before kilotun carries production traffic; the maintainer arranges who and when then. Its author can't be the only check on a key exchange.
-- **Classic McEliece implementation** (2026-12-10). The crate review decides between a reviewed classic-mceliece-rust and liboqs through FFI; if FFI, one small wrapper module gets a scoped, documented exception to `unsafe_code = "forbid"`. No audited pure-Rust implementation exists, and confining `unsafe` to one module keeps it auditable.
+- **Classic McEliece implementation** (2026-12-10, open). No audited implementation exists in any language; the candidates and their measured cost are in [decision 0002](docs/decisions/0002-crates.md).
 
 ## Left to measure
 
-Choices this repo settles by measurement or review:
+Choices this repo settles by measurement or review, each recorded in [docs/decisions](docs/decisions/README.md):
 
-- **Epoch interval**, set against WireGuard's rekey timers (Rosenpass uses two minutes, [Rosenpass whitepaper][rosenpass]), by measuring rotation cost and recovery time in the [performance](#verification) runs.
-- **Data plane**, chosen per deployment by the [benchmark](#data-plane) on the target hardware.
-- **Tamarin** for the epoch and recovery state machine, only if ProVerif can't express it.
-- **Crates**, by the crate review against the [criteria](#crates).
+- **Epoch interval**, provisionally WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs ([decision 0005](docs/decisions/0005-epoch-interval.md)).
+- **Classic McEliece implementation** ([decision 0002](docs/decisions/0002-crates.md)).
 
 ## Contributing
 
@@ -279,8 +267,6 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 [wg-protocol]: https://web.archive.org/web/20261205140334/https://www.wireguard.com/protocol/
 [headscale]: https://web.archive.org/web/20261121054843/https://headscale.net/stable/about/features/
 [rosenpass]: https://web.archive.org/web/20250314134942/https://rosenpass.eu/whitepaper.pdf
-[tailscale]: https://web.archive.org/web/20261207082750/https://tailscale.com/blog/more-throughput
-[boringtun]: https://web.archive.org/web/20261006074131/https://github.com/cloudflare/boringtun
 [rfc-8915]: https://web.archive.org/web/20261204112026/https://www.rfc-editor.org/rfc/rfc8915.html
 [rfc-7748]: https://web.archive.org/web/20261207215007/https://www.rfc-editor.org/rfc/rfc7748.html
 [fips-203]: https://web.archive.org/web/20261209113052/https://csrc.nist.gov/pubs/fips/203/final
@@ -296,7 +282,3 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 [hqc]: https://web.archive.org/web/20261209015156/https://pqc-hqc.org/
 [frodo-site]: https://web.archive.org/web/20261208162651/https://frodokem.org/
 [frodo-proposal]: https://web.archive.org/web/20261207104126/https://frodokem.org/files/FrodoKEM_standard_proposal_20250929.pdf
-[libcrux]: https://web.archive.org/web/20260605155320/https://github.com/cryspen/libcrux
-[aws-lc-rs]: https://web.archive.org/web/20261126110807/https://github.com/aws/aws-lc-rs
-[cm-rust]: https://web.archive.org/web/20260311133230/https://github.com/Colfenor/classic-mceliece-rust
-[ntpd-rs]: https://web.archive.org/web/20261120105639/https://github.com/pendulum-project/ntpd-rs
