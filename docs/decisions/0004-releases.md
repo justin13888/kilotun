@@ -28,6 +28,10 @@ The attestation binds the binary's hash to this repository, the workflow and the
 
 ## Maintainer setup
 
-- A secret `RELEASE_PLZ_TOKEN`: a fine-grained token with contents and pull-request write on this repository. A PR opened with the workflow's own token wouldn't trigger CI, and `ci-success` is required.
-- An environment `crates-io`, and on crates.io each crate's Trusted Publishing entry for this repository, `release.yml` and that environment.
-- The repository variable `TRUSTED_PUBLISHING` set to `true` once both crates trust the workflow.
+Already in place, set with `gh`:
+
+- Actions may open pull requests (`can_approve_pull_request_reviews`), so release-plz runs on the workflow's own token, and dispatches CI on its PR because a PR that token opens triggers nothing by itself. No personal token is stored.
+- The environment `crates-io`, deployable only from protected branches.
+- The variable `TRUSTED_PUBLISHING`, `false`.
+
+After the first manual publish: add each crate's Trusted Publishing entry on crates.io for this repository, `release.yml` and the `crates-io` environment, then `gh variable set TRUSTED_PUBLISHING --body true`.

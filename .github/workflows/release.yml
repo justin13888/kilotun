@@ -40,18 +40,28 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        id: plz
         with:
           command: release-pr
           version: ${{ env.RELEASE_PLZ }}
         env:
-          # A token other than GITHUB_TOKEN, so CI runs on the release PR.
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+      # A pull request GITHUB_TOKEN opens or updates doesn't trigger CI, but the token may
+      # dispatch it on the PR's branch, and its `ci-success` check lands on the PR's head commit.
+      - if: steps.plz.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.plz.outputs.pr }}
+        run: |
+          branch=$(jq -r .head_branch <<<"$PR")
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f tier=light
 
   release:
     if: github.event_name == 'push' && vars.TRUSTED_PUBLISHING == 'true'
@@ -75,7 +85,7 @@ jobs:
           command: release
           version: ${{ env.RELEASE_PLZ }}
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
       - id: tag
         env:
