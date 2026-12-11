@@ -26,15 +26,6 @@ The daemon listens on a Unix stream socket, `health_socket` in the config, mode 
 }
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `dark` | The peer's PSK is a random one: no session can form |
-| `epoch` | Local count of installs since start; the two ends' counts differ after a restart |
-| `epoch_id` | The current epoch's ID in hex ([exchange.md](exchange.md#ack)). Both ends show the same one when they agree. It reveals nothing about the PSK |
-| `epoch_age_s` | Seconds since the last install |
-| `last_handshake_age_s` | Seconds since WireGuard's last handshake with the peer; null if none |
-| `recovery` | null, or why a needed recovery can't complete: `"no_response"`, `"cookie_loop"` |
-| `drops` | Every reason in [open-port.md](open-port.md#logging) with a nonzero count, since start |
-| `nts.os_clock_offset_ms` | The OS clock minus the NTS view; null without quorum |
+Each field is documented on [`Health`](../../crates/kilotun/src/health.rs), which the daemon serializes. `epoch_id` is the [epoch ID](exchange.md#ack): both ends show the same one when they agree, and it reveals nothing about the PSK.
 
 A field may be added in a later version of the same `version`; none is removed or changes meaning without a new `version`.

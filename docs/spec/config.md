@@ -26,25 +26,7 @@ tunnel_address = "10.0.0.1"              # the peer's address inside the tunnel
 allowed_ips = ["10.0.0.1/32"]            # WireGuard's AllowedIPs for the peer
 ```
 
-| Key | Default | |
-| --- | --- | --- |
-| `role` | required | |
-| `interface` | required | kilotun creates it if missing and owns its peers; addresses and routes stay with the OS's network configuration |
-| `private_keys` | required | Mode 0700, files as [keys.md](keys.md) says |
-| `listen_port` | required for the responder; random for the initiator | |
-| `recovery_listen` | required for the responder | Never the same port as `listen_port` |
-| `tunnel_port` | 51821 | Both ends must agree |
-| `health_socket` | `/run/kilotun/health.sock` | [health.md](health.md) |
-| `log` | `info` | |
-| `nts.servers` | required, at least `quorum` | Hostnames; port 4460 unless given |
-| `nts.quorum` | 2 | At least 1, at most the number of servers |
-| `peer` | exactly one | A list, so a later version can accept more without a format change |
-| `peer.name` | required | Names it in logs and health |
-| `peer.public_keys` | required | |
-| `peer.mceliece_sha256` | none | |
-| `peer.endpoint`, `peer.recovery` | required for the initiator | |
-| `peer.tunnel_address` | required | The initiator sends in-tunnel exchanges to it; the responder accepts them only from it |
-| `peer.allowed_ips` | required | Must include `tunnel_address` |
+Each key, its default and when it is required are documented on [`Config`](../../crates/kilotun/src/config.rs), which the file deserializes into.
 
 The initiator sets WireGuard's persistent keepalive for its peer to 25 s. Timers aren't configurable: they are part of the protocol ([state-machine.md](state-machine.md#timers)).
 

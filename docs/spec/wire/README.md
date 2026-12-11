@@ -1,6 +1,6 @@
 # Datagrams
 
-Every kilotun message travels in one or more UDP datagrams of at most 1200 bytes, so each fits a 1280-byte IPv6 path with room for IP and UDP headers, and fits inside WireGuard's tunnel with its usual MTU. kilotun never relies on IP fragmentation.
+Every kilotun message travels in one or more UDP datagrams of at most 1200 bytes, so each fits a 1280-byte IPv6 path with room for IP and UDP headers, and fits inside WireGuard's tunnel with its usual MTU. kilotun never relies on IP fragmentation. Every size here is a constant in [`wire`](../../../crates/kilotun-proto/src/wire/mod.rs), and the tests check the two agree.
 
 ## The envelope
 

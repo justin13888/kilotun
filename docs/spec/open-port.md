@@ -1,6 +1,18 @@
 # The open port
 
-Only R listens. It takes kilotun datagrams on two paths ([state-machine.md](state-machine.md#paths)): inside the tunnel, and on the recovery path, which is assumed hostile. Both get the checks below; the recovery path always requires a cookie.
+Only R listens. It takes kilotun datagrams on two paths ([state-machine.md](state-machine.md#paths)): inside the tunnel, and on the recovery path, which is assumed hostile. Both get the checks below, in this order; the recovery path always requires a cookie.
+
+```mermaid
+flowchart LR
+    D[datagram] --> H{header, length,<br/>version}
+    H -->|ok| M1{mac1}
+    M1 -->|ok| M2{mac2, if a cookie<br/>is required}
+    M2 -->|missing| C[CookieReply,<br/>first fragment only]
+    M2 -->|ok| F[reassemble]
+    F -->|complete| B{rate limits}
+    B -->|token| K[decapsulate,<br/>answer]
+    H & M1 & F & B -->|no| X[drop, count]
+```
 
 ## mac1
 
@@ -31,10 +43,7 @@ A datagram with a valid mac1 but no valid mac2 where one is required gets a [Coo
 
 After mac1 and mac2, and before any KEM operation, R takes a token from two buckets: one for the source address and one for all sources.
 
-| Bucket | Rate | Burst |
-| --- | --- | --- |
-| Complete InitHellos per source address | `RATE_PER_SOURCE` | `BURST_PER_SOURCE` |
-| Complete InitHellos in all | `RATE_GLOBAL` | `BURST_GLOBAL` |
+Both count complete InitHellos; their rates and bursts are `rate_per_source` and `rate_global` in [`Timers`](../../crates/kilotun-proto/src/machine.rs).
 
 A message that finds either bucket empty is dropped. Buckets refill on the monotonic clock. The per-source table is bounded; when full, it drops its least recently used entry.
 
@@ -44,4 +53,4 @@ Every reply is no larger than its trigger in bytes and datagrams ([wire/](wire/R
 
 ## Logging
 
-A dropped datagram increments a counter per reason (`bad_length`, `bad_version`, `bad_mac1`, `cookie_required`, `reassembly`, `rate_limited`, `bad_aead`, `unknown_peer`, `replay`), which the [health socket](health.md) reports. Drops are logged at most once per `LOG_INTERVAL` per reason, as a count, so a flood can't fill a disk. No log line carries packet contents.
+A dropped datagram increments a counter for its reason, a [`DropReason`](../../crates/kilotun-proto/src/open_port.rs), which the [health socket](health.md) reports. Drops are logged at most once every 10 s per reason, as a count, so a flood can't fill a disk. No log line carries packet contents.

@@ -39,6 +39,18 @@ kilotun MUST:
 - **Recovery** runs the same exchange when the tunnel itself is down, over a path treated as hostile, and only the responder listens: on a second UDP port, on the public address or another path such as an overlay network ([Data plane](#data-plane)).
 - **One daemon per host** owns all coordination: the key exchange, PSK rotation, peer config, health and recovery.
 
+```mermaid
+flowchart LR
+    subgraph I[initiator host]
+        KI[kilotun] -->|PSK, netlink| WI[kernel WireGuard]
+    end
+    subgraph R[responder host]
+        KR[kilotun] -->|PSK, netlink| WR[kernel WireGuard]
+    end
+    WI <-->|tunnel: traffic, and the exchange every epoch| WR
+    KI -->|recovery: the exchange, outside the tunnel| KR
+```
+
 ### Data plane
 
 Kernel WireGuard, which kilotun configures over netlink ([decision 0003](docs/decisions/0003-data-plane.md)). A benchmark of the kernel, wireguard-go, GotaTun and boringtun on one host put wireguard-go far ahead only while UDP "super-packets" crossed a veth pair whole, which no physical link allows; with every datagram crossing as itself the kernel matched it, and no Rust implementation, the only kind kilotun could embed, came close. The kernel needs no extra process and brings its own handshake rate limits.
@@ -229,7 +241,7 @@ A crate review picks each crate, records its audit or verification, and pins it 
 3. maintained, with a security policy;
 4. pure Rust over a foreign-function boundary, other things being equal.
 
-The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM-1024 (proved with hax), X25519, HKDF-SHA256, ChaCha20-Poly1305 and BLAKE2s (HACL\*, proved in F\*), ntp-proto for NTS, and zeroize for secret memory, each pinned and checked against an independent implementation. No audited Classic McEliece exists in any language; the decision measures the two candidates, a pure-Rust port and PQClean's C behind a safe API, and leaves the choice open.
+The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM-1024 (proved with hax), X25519, HKDF-SHA256, ChaCha20-Poly1305 and BLAKE2s (HACL\*, proved in F\*), classic-mceliece-rust for Classic McEliece (unaudited, as every implementation is; checked against NIST's vectors), ntp-proto for NTS, and zeroize for secret memory, each pinned.
 
 ## Non-goals
 
@@ -245,14 +257,13 @@ The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM
 - **Oversized messages** (2026-12-10). kilotun's own fragments: datagrams of at most 1200 bytes, each with its own MAC, and a bounded reassembly buffer per peer. Never IP fragmentation, which hostile paths drop and floods abuse.
 - **Recovery on its own port** (2026-12-11, superseding 2026-12-10's recovery on the WireGuard port). Kernel WireGuard was chosen ([decision 0003](docs/decisions/0003-data-plane.md)), and its port can't answer kilotun's messages, so the responder opens a second UDP port, with the same defences.
 - **External review** (2026-12-10). An independent review of the spec, the formal model and the code is required before kilotun carries production traffic; the maintainer arranges who and when then. Its author can't be the only check on a key exchange.
-- **Classic McEliece implementation** (2026-12-10, open). No audited implementation exists in any language; the candidates and their measured cost are in [decision 0002](docs/decisions/0002-crates.md).
+- **Classic McEliece implementation** (2026-12-11). classic-mceliece-rust: no audited implementation exists, and the only other candidate is unmaintained ([decision 0002](docs/decisions/0002-crates.md)).
 
 ## Left to measure
 
 Choices this repo settles by measurement or review, each recorded in [docs/decisions](docs/decisions/README.md):
 
 - **Epoch interval**, provisionally WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs ([decision 0005](docs/decisions/0005-epoch-interval.md)).
-- **Classic McEliece implementation** ([decision 0002](docs/decisions/0002-crates.md)).
 
 ## Contributing
 

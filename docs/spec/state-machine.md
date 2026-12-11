@@ -1,6 +1,6 @@
 # Epochs, rotation and recovery
 
-Every schedule here runs on the monotonic clock. None reads wall time.
+Every schedule here runs on the monotonic clock. None reads wall time. A name like `EPOCH_INTERVAL` is the field `epoch_interval` of [`Timers`](../../crates/kilotun-proto/src/machine.rs) ([below](#timers)).
 
 ## Paths
 
@@ -27,6 +27,22 @@ R holds nothing for an exchange in flight; the biscuit carries it.
 At start, and whenever an end has no PSK it shares with its peer, it installs a fresh random PSK that it then forgets. WireGuard handshakes fail, so no session forms on X25519 alone. An end is **dark** from start until its first install. When it stops, it installs a random PSK again before exiting.
 
 ## Initiator
+
+```mermaid
+stateDiagram-v2
+    [*] --> Recovering: start, dark
+    Recovering --> Steady: Ack
+    Recovering --> Recovering: timeout, after backoff
+    Steady --> Rotating: EPOCH_INTERVAL
+    Rotating --> Steady: Ack
+    Rotating --> Recovering: timeout
+    Steady --> Fallback: no handshake for DESYNC_AFTER, holds unacked
+    Steady --> Recovering: no handshake for DESYNC_AFTER
+    Fallback --> Steady: handshake, unacked becomes current
+    Fallback --> Recovering: none within FALLBACK_WAIT
+```
+
+Rotating runs in the tunnel, Recovering on the recovery path.
 
 **Starting an exchange.** The initiator starts one:
 
@@ -70,23 +86,16 @@ On `SIGHUP` the daemon rereads its config. A peer whose keys were removed has it
 
 ## Timers
 
-The values marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)).
+The values are [`Timers::default`](../../crates/kilotun-proto/src/machine.rs); the protocol fixes them, and only tests change them. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
 
-| Name | Value | Why |
-| --- | --- | --- |
-| `EPOCH_INTERVAL` | 120 s, provisional | WireGuard's `REKEY_AFTER_TIME`: rotating faster gives no session a newer PSK |
-| `RETRANSMIT_INITIAL`, `RETRANSMIT_MAX` | 1 s, 8 s | |
-| `EXCHANGE_TIMEOUT` | 30 s | |
-| `RECOVERY_BACKOFF_INITIAL`, `RECOVERY_BACKOFF_MAX` | 1 s, 60 s | |
-| `DESYNC_AFTER` | 160 s | `REKEY_AFTER_TIME` 120 s, three `REKEY_TIMEOUT`s of 5 s, one 25 s keepalive interval |
-| `FALLBACK_WAIT` | 15 s | Three of WireGuard's handshake retries |
-| `BISCUIT_KEY_LIFETIME` | 120 s | A biscuit stays valid for 120 to 240 s, longer than `EXCHANGE_TIMEOUT` |
-| `COOKIE_SECRET_LIFETIME`, `COOKIE_LIFETIME` | 120 s, 110 s | As WireGuard |
-| `REASSEMBLY_TIMEOUT`, `REASSEMBLY_SLOTS` | 5 s, 64 | |
-| `LOAD_THRESHOLD` | 32 fragments per second | |
-| `COOKIE_REPLY_RATE` | 100 per second | |
-| `RATE_PER_SOURCE`, `BURST_PER_SOURCE` | 1 per second, 5 | |
-| `RATE_GLOBAL`, `BURST_GLOBAL` | 20 per second, 40 | |
-| `LOG_INTERVAL` | 10 s | |
-| `TUNNEL_PORT` | 51821 | |
-| `PERSISTENT_KEEPALIVE` | 25 s, set by kilotun on the initiator | |
+| Timer | Why |
+| --- | --- |
+| `epoch_interval` (provisional) | WireGuard's `REKEY_AFTER_TIME`, 120 s: rotating faster gives no session a newer PSK |
+| `desync_after` | `REKEY_AFTER_TIME`, three `REKEY_TIMEOUT`s of 5 s, and one 25 s keepalive interval |
+| `fallback_wait` | Three of WireGuard's handshake retries |
+| `exchange_timeout` | Far longer than a round trip with every retransmission |
+| `biscuit_key_lifetime` | A biscuit stays valid for one to two lifetimes, longer than `exchange_timeout` |
+| `cookie_secret_lifetime`, `cookie_lifetime` | As WireGuard |
+| `rate_global` | One Classic McEliece decapsulation takes 40 ms ([decision 0002](../decisions/0002-crates.md)); 5 a second caps a flood at a fifth of a core |
+
+The initiator also sets WireGuard's persistent keepalive for its peer to 25 s. Fragment reassembly's bounds are in [`wire::fragment`](../../crates/kilotun-proto/src/wire/fragment.rs).

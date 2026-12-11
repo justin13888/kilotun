@@ -1,21 +1,18 @@
 # The exchange
 
-Three messages and an acknowledgement. I starts every exchange; R keeps no state until InitConf authenticates I. Each side computes the same chain, and the PSK comes out of its end.
+Three messages and an acknowledgement. I starts every exchange; R keeps no state until InitConf authenticates I. Each side computes the same chain, and the PSK comes out of its end. The labels are [`exchange::label`](../../crates/kilotun-proto/src/exchange.rs).
 
-```text
-I                                                   R
-| InitHello: sidi, ephemeral X25519 and ML-KEM       |
-|   public keys, encapsulations to R's two static    |
-|   keys, I's peer ID sealed                         |
-| -------------------------------------------------> |
-|        RespHello: ephemeral X25519 public key,     |
-|   encapsulations to I's ephemeral ML-KEM key and   |
-|   to I's two static keys, biscuit, auth tag        |
-| <------------------------------------------------- |
-| InitConf: biscuit, confirmation tag                |
-| -------------------------------------------------> |  R installs PSK
-|                         Ack: acknowledgement tag   |
-| <------------------------------------------------- |  I installs PSK
+```mermaid
+sequenceDiagram
+    participant I as Initiator
+    participant R as Responder
+    I->>R: InitHello: sidi, ephemeral X25519 and ML-KEM keys,<br/>encapsulations to R's static keys, I's peer ID sealed
+    Note right of R: keeps nothing
+    R->>I: RespHello: ephemeral X25519 key, encapsulations to I's<br/>ephemeral and static keys, biscuit, auth
+    I->>R: InitConf: biscuit, conf
+    Note right of R: installs the PSK
+    R->>I: Ack
+    Note left of I: installs the PSK
 ```
 
 What each party knows beforehand: its own static key pairs; the other's static public keys and peer ID ([keys.md](keys.md)).

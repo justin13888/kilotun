@@ -39,4 +39,4 @@ A survey of the other Rust implementations (NepTUN, the defguard, wolfSSL and Wi
 
 ## Limits
 
-One host, a veth pair, no physical NIC. The script runs unchanged on any Linux host with unprivileged user namespaces or root (`scripts/bench/isolated.sh` for a host that must keep nothing); rerunning it on the deployment's hardware, or between two hosts, is how a deployer checks this decision for themselves.
+One host, a veth pair, no physical NIC. The script runs unchanged on any Linux host with unprivileged user namespaces or root; rerunning it on the deployment's hardware, or between two hosts, is how a deployer checks this decision for themselves.
