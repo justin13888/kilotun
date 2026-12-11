@@ -9,8 +9,8 @@
 # implementations so slow drift on the host (thermal, background load) spreads across all of
 # them. Each run measures parallel iperf3 TCP streams in both directions and records throughput,
 # retransmits, host CPU time, UDP receive-buffer drops and the host's load average. Both ends share
-# one host here, so CPU time is the pair's total, and on a shared host it includes other load. scripts/bench/summarize.py applies the
-# decision rule to $OUT/results.csv.
+# one host here, so CPU time is the pair's total, and on a shared host it includes other load.
+# scripts/bench/summarize.py applies the decision rule to $OUT/results.csv.
 #
 # Not root: the script re-runs itself in a new user, mount and network namespace, so it needs
 # only unprivileged user namespaces and the wireguard module already loaded. Root: it uses the
@@ -37,7 +37,10 @@ OFFLOADS=${OFFLOADS:-on}
 TOOLS=${TOOLS:-$repo/target/bench/tools}
 OUT=${OUT:-$repo/target/bench/dataplane/$(date -u +%Y%m%dT%H%M%SZ)}
 
-# Pinned versions of the userspace implementations.
+# Pinned versions of the userspace implementations. `tools` fetches only through verifying
+# channels: the Rust ones from crates.io with --locked (crates.io checksums every crate in the
+# lock file), Go through mise (checked against go.dev's published SHA-256), and wireguard-go by
+# commit through the Go module proxy, which the Go checksum database verifies.
 GOTATUN_VERSION=0.11.0
 BORINGTUN_VERSION=0.7.1
 # wireguard-go tags lack the "v" Go modules need, so it is pinned by the commit tag 0.0.20250522 names.
@@ -48,9 +51,8 @@ tools() {
   mkdir -p "$TOOLS"
   cargo install --locked --root "$TOOLS" "gotatun-cli@$GOTATUN_VERSION"
   cargo install --locked --root "$TOOLS" "boringtun-cli@$BORINGTUN_VERSION"
-  local go=(go)
-  command -v go >/dev/null || go=(mise x "go@$GO_VERSION" -- go)
-  GOBIN="$TOOLS/bin" GOFLAGS=-mod=mod "${go[@]}" install "golang.zx2c4.com/wireguard@$WIREGUARD_GO_VERSION"
+  GOBIN="$TOOLS/bin" GOFLAGS=-mod=mod GOTOOLCHAIN=local \
+    mise x "go@$GO_VERSION" -- go install "golang.zx2c4.com/wireguard@$WIREGUARD_GO_VERSION"
 }
 
 # Start one implementation's interface $2 in namespace $1.

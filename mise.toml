@@ -71,8 +71,11 @@ env = { RUSTDOCFLAGS = "-D warnings" }
 run = "cargo doc --workspace --all-features --no-deps --locked"
 
 [tasks.deny]
-description = "Licences, advisories, bans and sources"
-run = "cargo deny --all-features check"
+description = "Licences, advisories, bans and sources; advisories for the primitives harness too"
+run = [
+  "cargo deny --all-features check",
+  "cargo deny --manifest-path scripts/bench/primitives/Cargo.toml --config deny.toml check advisories",
+]
 
 [tasks.vet]
 description = "Every crate in the graph is audited or comes from a trusted publisher"

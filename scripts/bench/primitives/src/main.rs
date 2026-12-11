@@ -7,7 +7,6 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use pqcrypto_traits::kem::{Ciphertext as _, PublicKey as _, SecretKey as _, SharedSecret as _};
 use rand::RngCore;
 use rand::rngs::OsRng;
 
@@ -111,40 +110,22 @@ fn x25519() {
 
 fn mceliece() {
     use classic_mceliece_rust as cm;
-    use pqcrypto_classicmceliece::mceliece6688128 as pq;
 
     assert_eq!(cm::CRYPTO_PUBLICKEYBYTES, 1_044_992);
     assert_eq!(cm::CRYPTO_SECRETKEYBYTES, 13_932);
     assert_eq!(cm::CRYPTO_CIPHERTEXTBYTES, 208);
 
-    for _ in 0..3 {
-        // classic-mceliece-rust key pair; PQClean encapsulates; classic-mceliece-rust decapsulates.
-        let (pk, sk) = cm::keypair_boxed(&mut OsRng);
-        let pk_pq = pq::PublicKey::from_bytes(pk.as_array()).unwrap();
-        let (ss, ct) = pq::encapsulate(&pk_pq);
-        let ct_cm = cm::Ciphertext::from(<[u8; 208]>::try_from(ct.as_bytes()).unwrap());
-        assert_eq!(cm::decapsulate_boxed(&ct_cm, &sk).as_array(), ss.as_bytes());
-
-        // PQClean key pair; classic-mceliece-rust encapsulates; PQClean decapsulates.
-        let (pk, sk) = pq::keypair();
-        let pk_cm = cm::PublicKey::from(Box::new(<[u8; 1_044_992]>::try_from(pk.as_bytes()).unwrap()));
-        let (ct, ss) = cm::encapsulate_boxed(&pk_cm, &mut OsRng);
-        let ct_pq = pq::Ciphertext::from_bytes(ct.as_array()).unwrap();
-        assert_eq!(pq::decapsulate(&ct_pq, &sk).as_bytes(), ss.as_array());
-        let _ = sk.as_bytes();
-    }
-    println!("mceliece6688128: classic-mceliece-rust and PQClean agree on 6 random encapsulations\n");
-
+    // No maintained second implementation exists to compare with (PQClean's bindings are
+    // unmaintained: RUSTSEC-2026-0162, RUSTSEC-2026-0167); kilotun-proto's tests check NIST's
+    // known-answer vectors instead. Here, only that encapsulation round-trips.
     let (pk, sk) = cm::keypair_boxed(&mut OsRng);
-    let (ct, _) = cm::encapsulate_boxed(&pk, &mut OsRng);
+    let (ct, ss) = cm::encapsulate_boxed(&pk, &mut OsRng);
+    assert_eq!(cm::decapsulate_boxed(&ct, &sk).as_array(), ss.as_array());
+    println!("mceliece6688128: classic-mceliece-rust round-trips\n");
+
     row("mceliece6688128 keygen, classic-mceliece-rust", time(11, || cm::keypair_boxed(&mut OsRng)));
     row("mceliece6688128 encaps, classic-mceliece-rust", time(201, || cm::encapsulate_boxed(&pk, &mut OsRng)));
     row("mceliece6688128 decaps, classic-mceliece-rust", time(201, || cm::decapsulate_boxed(&ct, &sk)));
-    let (pk, sk) = pq::keypair();
-    let (_, ct) = pq::encapsulate(&pk);
-    row("mceliece6688128 keygen, PQClean", time(11, pq::keypair));
-    row("mceliece6688128 encaps, PQClean", time(201, || pq::encapsulate(&pk)));
-    row("mceliece6688128 decaps, PQClean", time(201, || pq::decapsulate(&ct, &sk)));
 }
 
 fn hex(s: &str) -> [u8; 32] {
