@@ -1,9 +1,11 @@
 //! mac1, cookies and rate limits: what keeps the responder's port silent and cheap
 //! (`docs/spec/open-port.md`).
 
-/// Why a datagram was dropped. The health socket reports a count per reason, named as
-/// [`DropReason::name`] gives.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+use core::fmt;
+
+/// Why a datagram was dropped. The health socket reports a count per reason, under the name its
+/// [`Display`](fmt::Display) gives.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum DropReason {
     /// Too short, too long, or malformed header.
     BadLength,
@@ -38,10 +40,12 @@ impl DropReason {
         Self::UnknownPeer,
         Self::Replay,
     ];
+}
 
+impl fmt::Display for DropReason {
     /// The name the health socket and the logs use.
-    pub const fn name(self) -> &'static str {
-        match self {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Self::BadLength => "bad_length",
             Self::BadVersion => "bad_version",
             Self::BadMac1 => "bad_mac1",
@@ -51,7 +55,7 @@ impl DropReason {
             Self::BadAead => "bad_aead",
             Self::UnknownPeer => "unknown_peer",
             Self::Replay => "replay",
-        }
+        })
     }
 }
 

@@ -207,7 +207,7 @@ impl Default for Timers {
             load_threshold: 32,
             cookie_reply_rate: 100,
             rate_per_source: (1, 5),
-            rate_global: (20, 40),
+            rate_global: (5, 10),
             tunnel_port: 51821,
         }
     }
