@@ -43,7 +43,7 @@ A datagram with a valid mac1 but no valid mac2 where one is required gets a [Coo
 
 After mac1 and mac2, and before any KEM operation, R takes a token from two buckets: one for the source address and one for all sources.
 
-Both count complete InitHellos; their rates and bursts are `rate_per_source` and `rate_global` in [`Timers`](../../crates/kilotun-proto/src/machine.rs).
+Both count complete InitHellos; their rates and bursts are `rate_per_source` and `rate_global` in [`Timers`](../../crates/kilotun-proto/src/machine/mod.rs).
 
 A message that finds either bucket empty is dropped. Buckets refill on the monotonic clock. The per-source table is bounded; when full, it drops its least recently used entry.
 

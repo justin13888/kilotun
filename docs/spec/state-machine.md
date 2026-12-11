@@ -1,6 +1,6 @@
 # Epochs, rotation and recovery
 
-Every schedule here runs on the monotonic clock. None reads wall time. A name like `EPOCH_INTERVAL` is the field `epoch_interval` of [`Timers`](../../crates/kilotun-proto/src/machine.rs) ([below](#timers)).
+Every schedule here runs on the monotonic clock. None reads wall time. A name like `EPOCH_INTERVAL` is the field `epoch_interval` of [`Timers`](../../crates/kilotun-proto/src/machine/mod.rs) ([below](#timers)).
 
 ## Paths
 
@@ -86,7 +86,7 @@ On `SIGHUP` the daemon rereads its config. A peer whose keys were removed has it
 
 ## Timers
 
-The values are [`Timers::default`](../../crates/kilotun-proto/src/machine.rs); the protocol fixes them, and only tests change them. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
+The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
 
 | Timer | Why |
 | --- | --- |
