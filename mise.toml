@@ -112,6 +112,13 @@ run = [
   "cargo +${FUZZ_TOOLCHAIN:-nightly} fuzz run -s none --target x86_64-unknown-linux-gnu responder -- -max_total_time=${FUZZ_SECONDS:-60}",
 ]
 
+[tasks.unit]
+description = "The systemd unit installed for real, with sudo: only on a disposable machine"
+run = [
+  "cargo build --release --locked -p kilotun",
+  "sudo scripts/unit-test.sh target/release/kilotun",
+]
+
 [tasks.e2e]
 description = "Two daemons over kernel WireGuard in rootless network namespaces"
 run = "scripts/e2e.sh"
@@ -135,7 +142,7 @@ run = [
 ]
 
 [tasks."ci:full"]
-description = "Everything CI runs on a manual dispatch and on quiet master nights"
+description = "Everything the full CI tier runs, except `unit`, which installs into the system"
 run = [
   "mise run ci:light",
   "mise run clippy",
