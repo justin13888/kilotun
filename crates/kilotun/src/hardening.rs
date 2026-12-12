@@ -28,16 +28,36 @@ use rustix::thread::CapabilitySet;
 pub fn harden(allow_unlocked_memory: bool) -> Result<(), HardeningError> {
     disable_core_dumps().map_err(HardeningError::CoreDumps)?;
     drop_privileges().map_err(HardeningError::Privileges)?;
-    match rustix::mm::mlockall(
-        rustix::mm::MlockAllFlags::CURRENT | rustix::mm::MlockAllFlags::FUTURE,
-    ) {
-        Ok(()) => Ok(()),
-        Err(e) if allow_unlocked_memory => {
-            crate::log!(Warn, "memory_unlocked error=\"{e}\" secrets may reach swap");
-            Ok(())
-        }
-        Err(e) => Err(HardeningError::LockMemory(e.into())),
+    if allow_unlocked_memory {
+        // Not even an attempt: under a limit too small for the whole process, mlockall can
+        // succeed while the process is small and leave every later allocation to fail.
+        crate::log!(Warn, "memory_unlocked secrets may reach swap");
+        return Ok(());
     }
+    lock_memory().map_err(HardeningError::LockMemory)
+}
+
+/// The least `RLIMIT_MEMLOCK` the daemon starts with. `mlockall` locks everything it maps, and
+/// the release binary peaked at 11 MiB in the end-to-end tests; the rest is headroom for NTS
+/// lookups' threads and TLS (`docs/spec/process.md`, Memory).
+pub const MEMLOCK_NEEDED: u64 = 64 << 20;
+
+/// Locks every current and future page, after checking that `RLIMIT_MEMLOCK` leaves room for
+/// all of them: a limit too small would otherwise surface later as an allocation failing.
+fn lock_memory() -> std::io::Result<()> {
+    use rustix::mm::{MlockAllFlags, mlockall};
+    use rustix::process::{Resource, getrlimit};
+    if let Some(limit) = getrlimit(Resource::Memlock).current
+        && limit < MEMLOCK_NEEDED
+    {
+        return Err(std::io::Error::other(format!(
+            "RLIMIT_MEMLOCK is {} MiB and the daemon needs {} MiB",
+            limit >> 20,
+            MEMLOCK_NEEDED >> 20
+        )));
+    }
+    mlockall(MlockAllFlags::CURRENT | MlockAllFlags::FUTURE)?;
+    Ok(())
 }
 
 /// No core dumps and no `ptrace` by other processes of the same user. `keygen` uses this alone.
@@ -55,16 +75,28 @@ pub fn disable_core_dumps() -> std::io::Result<()> {
 }
 
 /// Keeps `CAP_NET_ADMIN`, if the process has it, and nothing else, in every set.
+///
+/// The bounding set shrinks only with `CAP_SETPCAP`, which the systemd unit doesn't grant; it
+/// leaves `CAP_NET_ADMIN` alone in the bounding set already. A capability still in it that can't
+/// be dropped is harmless: the bounding set limits only what an `execve` could grant, and with
+/// no-new-privileges and no `execve` nothing can be granted. The permitted and effective sets,
+/// which are what the process holds, are cut to `CAP_NET_ADMIN` and read back.
 fn drop_privileges() -> std::io::Result<()> {
     use rustix::thread::{
-        capabilities, clear_ambient_capability_set, remove_capability_from_bounding_set,
-        set_capabilities, set_no_new_privs,
+        capabilities, capability_is_in_bounding_set, clear_ambient_capability_set,
+        remove_capability_from_bounding_set, set_capabilities, set_no_new_privs,
     };
     let keep = CapabilitySet::NET_ADMIN;
+    set_no_new_privs(true)?;
     for cap in CapabilitySet::all().iter().filter(|c| *c != keep) {
+        match capability_is_in_bounding_set(cap) {
+            Ok(true) => {}
+            // Not in the set, or a capability this kernel doesn't know.
+            Ok(false) | Err(Errno::INVAL) => continue,
+            Err(e) => return Err(e.into()),
+        }
         match remove_capability_from_bounding_set(cap) {
-            // A capability this kernel doesn't know is in no set.
-            Ok(()) | Err(Errno::INVAL) => {}
+            Ok(()) | Err(Errno::PERM) => {}
             Err(e) => return Err(e.into()),
         }
     }
@@ -74,6 +106,11 @@ fn drop_privileges() -> std::io::Result<()> {
     sets.permitted &= keep;
     sets.inheritable = CapabilitySet::empty();
     set_capabilities(None, sets)?;
-    set_no_new_privs(true)?;
+    let held = capabilities(None)?;
+    if !keep.contains(held.permitted | held.effective) || !held.inheritable.is_empty() {
+        return Err(std::io::Error::other(
+            "capabilities remain after dropping them",
+        ));
+    }
     Ok(())
 }

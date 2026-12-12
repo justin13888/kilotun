@@ -25,6 +25,9 @@ NoNewPrivileges=yes
 
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @swap @reboot @module @obsolete
+# capset is in @privileged, but the daemon needs it to drop its own capabilities at start; under
+# no-new-privileges it can only lower them.
+SystemCallFilter=capset
 SystemCallArchitectures=native
 
 ProtectSystem=strict
