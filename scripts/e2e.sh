@@ -509,16 +509,23 @@ PY
 
 # iperf LINK DIRECTION ADDRESS TAG
 iperf() {
-  local reverse=() attempt out="$WORK/perf/$1-$2-$4.json"
+  local reverse=() attempt status out="$WORK/perf/$1-$2-$4.json"
   [[ $2 == down ]] && reverse=(-R)
   mkdir -p "$WORK/perf"
-  # Bursty loss can cost iperf3 its control connection, on either link: up to three tries.
+  # Bursty loss can cost iperf3 its control connection, on either link: up to three tries. iperf3
+  # can also crash under it (a segfault, seen in CI), server and client together, so a server gone is started again.
   for attempt in 1 2 3; do
-    if ip netns exec i iperf3 -c "$3" -P 4 -t "$PERF_SECONDS" -J "${reverse[@]}" >"$out"; then
-      return
+    if ! listening "$3:5201"; then
+      echo "  iperf3 server on $3 had exited: starting it again"
+      ip netns exec r iperf3 -s -B "$3" >/dev/null 2>&1 &
+      wait_for 5 listening "$3:5201" || fail "no iperf3 server on $3"
     fi
-    echo "  iperf3 over $1 ($2), try $attempt: $(python3 -I -c \
-      'import json,sys; print(json.load(open(sys.argv[1])).get("error"))' "$out" 2>&1)"
+    status=0
+    ip netns exec i iperf3 -c "$3" -P 4 -t "$PERF_SECONDS" -J "${reverse[@]}" >"$out" || status=$?
+    ((status == 0)) && return
+    echo "  iperf3 over $1 ($2), try $attempt: exit $status, $(python3 -I -c \
+      'import json,sys; print(json.load(open(sys.argv[1])).get("error"))' "$out" 2>/dev/null ||
+      echo "no report")"
     sleep 5
   done
   fail "iperf3 over $1 failed three times"
