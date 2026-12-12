@@ -31,7 +31,7 @@ The attestation binds the binary's hash to this repository, the workflow and the
 
 Already in place, set with `gh`:
 
-- Actions may open pull requests (`can_approve_pull_request_reviews`), so release-plz runs on the workflow's own token, and dispatches CI on its PR because a PR that token opens triggers nothing by itself. No personal token is stored.
+- Actions may open pull requests (`can_approve_pull_request_reviews`), so release-plz runs on the workflow's own token. No personal token is stored. GitHub holds the CI run of a pull request that token opens until a maintainer approves it, in the Actions tab or with `gh api -X POST repos/justin13888/kilotun/actions/runs/<id>/approve`; it then runs the full tier like any pull request. A run dispatched on the branch doesn't count: its `ci-success` isn't the pull request's.
 - The environment `crates-io`, deployable only from protected branches.
 - The variable `TRUSTED_PUBLISHING`, `false`.
 

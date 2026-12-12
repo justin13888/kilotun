@@ -51,4 +51,4 @@ What runs when:
 
 - **Every run**: the light tier: hook linters over the tree, cargo-deny, cargo-vet, the dependency ledger, commit messages, and on a pull request its title.
 - **Pull requests**, **manual dispatch** and **nightly**: the full tier on top: clippy, tests, docs, MSRV, the formal models, end-to-end tests, fuzzing and the systemd unit installed for real. A push to master runs only the light tier, since its pull request ran the full one. Nightly runs on master only when master changed since the last passing nightly and nothing has landed for two hours, and catches what changes without a commit: new advisories, the runner image.
-- **Release pull requests** from release-plz change only the version and the changelog, and get the light tier.
+- **Release pull requests** from release-plz are opened by the workflow's token, so GitHub holds their run until a maintainer approves it; then they get the full tier like any other ([decision 0004](docs/decisions/0004-releases.md#maintainer-setup)).
