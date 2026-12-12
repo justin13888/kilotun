@@ -7,7 +7,8 @@
 #
 # Publishing from CI is off until the repository variable TRUSTED_PUBLISHING is "true", which is
 # set once the crates exist on crates.io and trust this workflow. Until then a maintainer
-# publishes by hand, pushes the tag, and dispatches this workflow with that tag for the binaries.
+# publishes by hand, pushes the tag, and dispatches this workflow on that tag for the binaries:
+# `gh workflow run release.yml --ref TAG -f tag=TAG`, so the attestation names the tag's commit.
 
 name: release
 
@@ -29,8 +30,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The release toolchain, pinned so a build can be reproduced later; rust-toolchain.toml floats.
-  RELEASE_RUST: "1.100.1"
   RELEASE_PLZ: "0.5.0"
 
 jobs:
@@ -125,6 +124,7 @@ jobs:
         with:
           ref: ${{ needs.pick.outputs.tag }}
           persist-credentials: false
+      # In the pinned image scripts/release/Containerfile describes, so anyone can rebuild it.
       - env:
           TARGET: ${{ matrix.target }}
           TAG: ${{ needs.pick.outputs.tag }}
