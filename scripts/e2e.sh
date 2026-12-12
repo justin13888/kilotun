@@ -449,19 +449,36 @@ bare_link() {
 }
 
 # perf_compare LABEL: alternating bare and kilotun runs, both directions.
+# perf_compare PHASE: kilotun against bare WireGuard under the current settings. Four one-sided
+# comparisons at two standard errors would fail one run in eleven on noise alone, so a phase
+# that misses is measured again on fresh runs and fails only if those miss too
+# (docs/decisions/0005-epoch-interval.md).
 perf_compare() {
-  local round dir epochs_before recoveries_before
+  local epochs_before recoveries_before
   epochs_before=$(health i 'p["epoch"]')
   recoveries_before=$(health i 'p["recoveries"]')
+  perf_rounds "$1"
+  echo "  $1: $(($(health i 'p["epoch"]') - epochs_before)) epochs," \
+    "$(($(health i 'p["recoveries"]') - recoveries_before)) recoveries"
+  perf_judge "$1" && return
+  echo "  $1: outside the bar; measuring again to confirm"
+  perf_rounds "again-$1"
+  perf_judge "again-$1" || fail "performance bar missed ($1), twice"
+}
+
+perf_rounds() {
+  local round dir
   for ((round = 0; round < PERF_ROUNDS; round++)); do
     for dir in up down; do
       iperf bare "$dir" 10.1.0.2 "$1-$round"
       iperf kilotun "$dir" 10.0.0.2 "$1-$round"
     done
   done
-  echo "  $1: $(($(health i 'p["epoch"]') - epochs_before)) epochs," \
-    "$(($(health i 'p["recoveries"]') - recoveries_before)) recoveries"
-  python3 -I - "$WORK/perf" "$1" <<'PY' || fail "performance bar missed ($1)"
+}
+
+# perf_judge LABEL: whether the runs tagged LABEL keep kilotun within the bar, both ways.
+perf_judge() {
+  python3 -I - "$WORK/perf" "$1" <<'PY'
 import glob, json, statistics, sys
 work, label = sys.argv[1], sys.argv[2]
 ok = True

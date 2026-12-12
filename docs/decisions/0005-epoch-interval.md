@@ -17,7 +17,7 @@ The end-to-end harness (`mise run e2e`) runs the tunnel under netem (delay with 
 
 Two parts of the method came from the first runs ([scripts/e2e.sh](../../scripts/e2e.sh), `scenario_performance`):
 
-- **The run-to-run error** is two standard errors of the difference between the two links' mean throughput. Under bursty loss a few runs of TCP vary by a fifth either way, on either link, so the spread of the bare runs alone failed kilotun runs that were faster than some bare ones.
+- **The run-to-run error** is two standard errors of the difference between the two links' mean throughput. Under bursty loss a few runs of TCP vary by a fifth either way, on either link, so the spread of the bare runs alone failed kilotun runs that were faster than some bare ones. Each phase makes two comparisons, up and down, and a run makes four, so at two standard errors a run with no real difference would fail about one time in eleven. A phase that misses is therefore measured again on fresh runs and judged on those alone: it fails only if both miss, which noise does about once in two thousand comparisons, while a real slowdown of four standard errors still fails nineteen times in twenty, and one of three, seven times in ten.
 - **Stalls at a switch** are judged by a probe, not by seconds of the throughput runs that carried nothing. netem counts its loss bursts in packets, so on a sparse flow, such as TCP backing off, one burst lasts seconds, and both links show such seconds at random. The probe keeps netem's delay, jitter and reordering but no loss, loads the tunnel with 20 Mbit/s of TCP, and pings through it every 50 ms across six switches at the stress interval: any ping lost is the tunnel's, and one fails the run.
 
 ## Results
