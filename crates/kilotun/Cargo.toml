@@ -10,6 +10,11 @@ authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
+readme = "../../README.md"
+
+# The daemon is Linux-only (kernel WireGuard over netlink).
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
