@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "kilotun-proto"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "classic-mceliece-rust",
  "libcrux-blake2",

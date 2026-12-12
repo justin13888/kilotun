@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "kilotun"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "clap",
  "kilotun-proto",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "kilotun-proto"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "aes 0.9.4",
  "classic-mceliece-rust",

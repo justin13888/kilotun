@@ -7,7 +7,7 @@ Two Linux hosts, one tunnel: a **responder** with a public address, and an **ini
 Download the release for the host's architecture, its `SHA256SUMS` and its attestation, then check both before installing:
 
 ```sh
-VERSION=v0.1.0-alpha.1   # the release you are installing
+VERSION=v0.1.0-alpha.2   # the release you are installing
 TARGET=x86_64-unknown-linux-musl   # or aarch64-unknown-linux-musl
 gh release download "$VERSION" --repo justin13888/kilotun \
   --pattern "kilotun-$VERSION-$TARGET" --pattern SHA256SUMS
