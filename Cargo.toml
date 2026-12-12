@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2024"
 # The oldest Rust every crate builds with. rust-toolchain.toml floats on stable; this is checked by
 # `mise run msrv` and only moves when a dependency or language feature needs it.

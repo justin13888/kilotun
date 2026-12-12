@@ -13,7 +13,7 @@ publish.workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-kilotun-proto = { version = "0.1.0-alpha.1", path = "../kilotun-proto" }
+kilotun-proto = { version = "0.1.0-alpha.2", path = "../kilotun-proto" }
 # Its whole API is behind `__internal-api` and promises no stability, hence the exact pin.
 ntp-proto = { version = "=1.9.0", features = ["__internal-api"] }
 rustix = { version = "1", features = ["rand", "process", "thread", "mm", "fs", "net"] }
