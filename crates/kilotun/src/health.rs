@@ -19,13 +19,13 @@ pub struct Health {
     /// [`VERSION`].
     pub version: u32,
     /// `"initiator"` or `"responder"`.
-    pub role: &'static str,
+    pub role: String,
     /// Seconds since the daemon started.
     pub uptime_s: u64,
     /// One entry per configured peer, in config order.
     pub peers: Vec<PeerHealth>,
     /// Drop counts by reason since start; reasons with a zero count are left out.
-    pub drops: BTreeMap<&'static str, u64>,
+    pub drops: BTreeMap<String, u64>,
     /// The NTS view.
     pub nts: NtsHealth,
 }

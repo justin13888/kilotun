@@ -24,7 +24,7 @@ R holds nothing for an exchange in flight; the biscuit carries it.
 
 ## Dark
 
-At start, and whenever an end has no PSK it shares with its peer, it installs a fresh random PSK that it then forgets. WireGuard handshakes fail, so no session forms on X25519 alone. An end is **dark** from start until its first install. When it stops, it installs a random PSK again before exiting.
+At start, and whenever an end has no PSK it shares with its peer, it installs a fresh random PSK that it then forgets. WireGuard handshakes fail, so no session forms on X25519 alone. An end is **dark** from start until its first install. When it stops, it installs a random PSK again before exiting, removing and re-adding the WireGuard peer so that no session made with the old PSK outlives it.
 
 ## Initiator
 

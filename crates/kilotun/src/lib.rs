@@ -10,7 +10,11 @@
 
 pub mod cli;
 pub mod config;
+pub mod daemon;
 pub mod dataplane;
+pub mod entropy;
 pub mod hardening;
 pub mod health;
+pub mod keyfiles;
+pub mod logging;
 pub mod nts;

@@ -150,7 +150,7 @@ The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers 
 
 - **Schedules run on the monotonic clock.** Epochs, retries and rate limits never need wall time, so a stepped clock can't stop rotation.
 - **Wall time is checked, not trusted.** The daemon reports when the OS clock strays from its NTS view. That matters because WireGuard's replay check uses timestamps: a responder that once saw a timestamp far in the future refuses every later handshake ([Rosenpass whitepaper][rosenpass]). The kernel takes its timestamps from the OS clock, so when a recovery installs a PSK, the responder re-adds the peer, which clears the stored timestamp: a stepped clock costs one recovery, not an outage.
-- **Cold start.** As with chrony's `nocerttimecheck`, the first NTS key exchange may skip the certificate's date check; two servers must still agree.
+- **Cold start.** Certificates are always checked in full. An OS clock wrong enough to fail that check shows as lost NTS quorum, and rotation carries on.
 - **NTS down:** rotation continues, and the daemon's health says so.
 
 ### Hardening

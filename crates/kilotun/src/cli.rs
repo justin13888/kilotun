@@ -21,6 +21,11 @@ pub enum Command {
         /// The config file.
         #[arg(short, long, default_value = crate::config::DEFAULT_PATH)]
         config: PathBuf,
+        /// Keep running, with a warning, if memory can't be locked. Only for tests in
+        /// unprivileged namespaces, whose memlock limit no process there can raise: without
+        /// locked memory, secrets can reach swap.
+        #[arg(long, hide = true)]
+        allow_unlocked_memory: bool,
     },
     /// Generate this host's static key pairs into a new directory (`docs/spec/keys.md`).
     Keygen {

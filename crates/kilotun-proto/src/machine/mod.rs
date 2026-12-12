@@ -28,6 +28,15 @@ pub enum Path {
     Recovery,
 }
 
+impl std::fmt::Display for Path {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Tunnel => "tunnel",
+            Self::Recovery => "recovery",
+        })
+    }
+}
+
 /// What happens to a machine.
 #[derive(Debug)]
 pub enum Input<'a> {
@@ -127,7 +136,9 @@ pub trait Machine: Sized {
     fn deadline(&self) -> Option<Instant>;
 }
 
-/// This host's identity: its peer description and its static secret keys.
+/// This host's identity: its peer description and its static secret keys. `Debug` shows the
+/// peer ID only; the secret keys' own `Debug` is redacted.
+#[derive(Debug)]
 pub struct Identity {
     /// Its own peer ID and public keys.
     pub public: Peer,

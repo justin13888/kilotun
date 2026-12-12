@@ -27,9 +27,14 @@ The cryptographic crates are chosen in [decision 0002](docs/decisions/0002-crate
 | libcrux-hkdf | The KDF chain | HACL\* | See `supply-chain/` |
 | libcrux-ml-kem | ML-KEM-1024 | Proved with hax; zeroizes | See `supply-chain/` |
 | libcrux-sha2 | SHA-256: peer IDs and `ck0` | HACL\* | See `supply-chain/` |
+| ntp-proto | The NTS client: key exchange and authenticated NTP | The only Rust NTS client, from ntpd-rs; audited, `forbid(unsafe_code)`. Its API is behind `__internal-api` and promises no stability, so it is pinned exactly ([decision 0002](docs/decisions/0002-crates.md)). It brings rustls with aws-lc-rs | See `supply-chain/` |
 | rand_core | The RNG traits classic-mceliece-rust takes; kilotun passes its own entropy source through them | Its API names version 0.6 | See `supply-chain/` |
+| rustix | Hardening (capabilities, `prctl`, `mlockall`, rlimits), `getrandom`, and netlink sockets | Safe bindings with no libc; audited by the Bytecode Alliance; lets kilotun keep `unsafe_code = "forbid"` | See `supply-chain/` |
 | serde | The config file and the health document | The standard; `deny_unknown_fields` refuses typos in the config | See `supply-chain/` |
+| serde_json | The health document | The standard; already behind serde | See `supply-chain/` |
 | thiserror | Error types in both crates | Derives `Error` with no runtime cost and nothing in the public API | See `supply-chain/` |
+| tokio | The daemon's event loop: UDP, the health socket, signals, timers | The standard; `bind_device` keeps the in-tunnel socket on the WireGuard interface | See `supply-chain/` |
+| toml | The config file | The standard; with `deny_unknown_fields`, typos are errors | See `supply-chain/` |
 | zeroize | Wiping every secret on drop | Audited, `no_std`, and the crate every candidate crypto crate already uses | See `supply-chain/` |
 
 ### Considered and rejected
