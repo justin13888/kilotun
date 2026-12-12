@@ -259,6 +259,7 @@ The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM
 - **External review** (2026-12-10). An independent review of the spec, the formal model and the code is required before kilotun carries production traffic; the maintainer arranges who and when then. Its author can't be the only check on a key exchange.
 - **Classic McEliece implementation** (2026-12-11). classic-mceliece-rust: no audited implementation exists, and the only other candidate is unmaintained ([decision 0002](docs/decisions/0002-crates.md)).
 - **Epoch interval** (2026-12-12). WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs: switches cost no measurable throughput, and recovery stays inside its bound ([decision 0005](docs/decisions/0005-epoch-interval.md)).
+- **Releases** (2026-12-12). release-plz release PRs; static musl binaries built twice in one pinned image, so anyone can rebuild them byte for byte, with `SHA256SUMS` and a Sigstore build attestation; crates.io from 0.1.0 ([decision 0004](docs/decisions/0004-releases.md), [deploy.md](docs/deploy.md)).
 
 ## Contributing
 
