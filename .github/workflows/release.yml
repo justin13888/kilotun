@@ -128,11 +128,11 @@ jobs:
       - env:
           TARGET: ${{ matrix.target }}
           TAG: ${{ needs.pick.outputs.tag }}
-        run: scripts/release-build.sh "$TARGET" "$TAG" dist
+        run: scripts/release-build.sh "$TARGET" "$TAG" out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}-${{ matrix.copy }}
-          path: dist/
+          path: out/
           if-no-files-found: error
 
   publish:
@@ -153,24 +153,24 @@ jobs:
           path: copies
       - name: Both copies of each target match
         run: |
-          mkdir dist
+          mkdir out
           for a in copies/*-a; do
             b=${a%-a}-b
             diff -r "$a" "$b" || { echo "not reproducible: ${a#copies/}"; exit 1; }
-            cp "$a"/* dist/
+            cp "$a"/* out/
           done
-          (cd dist && sha256sum kilotun-* >SHA256SUMS && cat SHA256SUMS)
+          (cd out && sha256sum kilotun-* >SHA256SUMS && cat SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         id: attest
         with:
-          subject-path: dist/kilotun-*
+          subject-path: out/kilotun-*
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.pick.outputs.tag }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          cp "$BUNDLE" dist/kilotun.sigstore.json
+          cp "$BUNDLE" out/kilotun.sigstore.json
           # A version with a pre-release part (v0.1.0-alpha.1) is a GitHub pre-release.
           prerelease=false
           [[ $TAG == *-* ]] && prerelease=true
@@ -180,5 +180,5 @@ jobs:
             [[ -s notes.md ]] || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
             gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md
           fi
-          gh release upload "$TAG" dist/* --clobber
+          gh release upload "$TAG" out/* --clobber
           gh release edit "$TAG" --draft=false --prerelease="$prerelease"
