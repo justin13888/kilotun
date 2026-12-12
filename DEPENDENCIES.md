@@ -14,10 +14,14 @@ code (README, [Crates](README.md#crates)).
 
 ## Rust
 
-None yet. The cryptographic crates wait on the crate review ([Crates](README.md#crates)).
+The cryptographic crates are chosen in [decision 0002](docs/decisions/0002-crates.md) and arrive with the code that uses them.
 
 | Crate | Used for | Why this one | Vet |
 |---|---|---|---|
+| clap | The command line | The standard; derive keeps the CLI's docs and parsing in one place | See `supply-chain/` |
+| serde | The config file and the health document | The standard; `deny_unknown_fields` refuses typos in the config | See `supply-chain/` |
+| thiserror | Error types in both crates | Derives `Error` with no runtime cost and nothing in the public API | See `supply-chain/` |
+| zeroize | Wiping every secret on drop | Audited, `no_std`, and the crate every candidate crypto crate already uses | See `supply-chain/` |
 
 ### Considered and rejected
 

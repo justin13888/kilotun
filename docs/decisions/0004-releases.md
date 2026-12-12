@@ -1,0 +1,37 @@
+# 0004: Releases
+
+2026-12-11. Proposed.
+
+## Question
+
+How a release is cut, what it contains, and how a deployer checks it.
+
+## Decision
+
+- **What ships.** Both crates on crates.io, `kilotun-proto` and `kilotun`, released together under one version; and on the GitHub release, static Linux binaries for x86_64 and aarch64 (musl), `SHA256SUMS`, and a Sigstore-signed build provenance attestation.
+- **Release PRs from [release-plz](https://release-plz.dev).** Every push to master refreshes one PR that bumps the version from the Conventional Commits since the last release and writes CHANGELOG.md with git-cliff's rules in `cliff.toml`. Merging it releases ([`release.yml`](../../.github/workflows/release.yml)).
+- **crates.io by Trusted Publishing.** CI publishes with a short-lived token from GitHub's OIDC identity, so no crates.io token is stored anywhere. The first version is published by hand, because Trusted Publishing can only be configured for a crate that exists.
+- **Reproducible binaries.** Each target is built twice, on two runners, with a pinned toolchain, `SOURCE_DATE_EPOCH` from the commit, and every build path remapped ([`scripts/release-build.sh`](../../scripts/release-build.sh)). The release fails unless both copies match byte for byte.
+
+## Why release-plz
+
+git-cliff can't open this repository's SHA-256 objects (orhun/git-cliff#1025). release-plz 0.5.0 can: on a clone, `release-plz update` read the history and grouped commits by type and scope through cliff.toml, so the changelog rules stay where they are. It also publishes to crates.io itself, in dependency order, and checks semver. release-please reads history through the GitHub API instead, so it would work too, but it can't publish crates and needs its own changelog configuration.
+
+## What a deployer checks
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify kilotun-v0.1.0-x86_64-unknown-linux-musl --repo justin13888/kilotun
+```
+
+The attestation binds the binary's hash to this repository, the workflow and the commit, signed through Sigstore's public-good instance. Anyone can rebuild with `RELEASE_RUST=<toolchain in release.yml> scripts/release-build.sh <target> <tag> out` and compare hashes.
+
+## Maintainer setup
+
+Already in place, set with `gh`:
+
+- Actions may open pull requests (`can_approve_pull_request_reviews`), so release-plz runs on the workflow's own token, and dispatches CI on its PR because a PR that token opens triggers nothing by itself. No personal token is stored.
+- The environment `crates-io`, deployable only from protected branches.
+- The variable `TRUSTED_PUBLISHING`, `false`.
+
+After the first manual publish: add each crate's Trusted Publishing entry on crates.io for this repository, `release.yml` and the `crates-io` environment, then `gh variable set TRUSTED_PUBLISHING --body true`.

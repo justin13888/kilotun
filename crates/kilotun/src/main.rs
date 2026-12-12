@@ -1,3 +1,7 @@
-//! The `kilotun` daemon. It does nothing yet; see the README for what it will do.
+//! The `kilotun` binary.
 
-fn main() {}
+use clap::Parser;
+
+fn main() {
+    let _cli = kilotun::cli::Cli::parse();
+}

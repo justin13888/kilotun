@@ -4,7 +4,7 @@
 
 Use GitHub's [private vulnerability reporting](https://github.com/justin13888/kilotun/security/advisories/new). Please don't open a public issue. You'll get an answer within a week, and the advisory is published with the fix.
 
-There are no releases yet. A flaw in the design is as welcome as one in code: the README is the spec under review.
+There are no releases yet. A flaw in the design is as welcome as one in code: the protocol is specified in [docs/spec](docs/spec/README.md) and modelled in [docs/model](docs/model/README.md).
 
 ## Design decisions a reviewer should know
 

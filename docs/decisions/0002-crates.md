@@ -1,0 +1,45 @@
+# 0002: Crates for key material
+
+2026-12-11. Proposed.
+
+## Question
+
+Which crate implements each primitive of [primitives.md](../spec/primitives.md), judged by the README's [criteria](../../README.md#crates), in order: a published audit or machine-checked proof of the exact code; constant-time claims and zeroization; maintained, with a security policy; pure Rust over FFI, other things being equal.
+
+## Decision
+
+| Primitive | Crate | Why |
+| --- | --- | --- |
+| ML-KEM-1024 | `libcrux-ml-kem` | The Rust code is proved with hax: portable fully, AVX2 mostly, NEON not at all, so aarch64 builds use the portable code. Zeroizes. Pure Rust |
+| X25519 | `libcrux-curve25519` | HACL\* code proved in F\*, compiled to safe Rust. It doesn't zeroize, so kilotun holds the keys in its own zeroizing type |
+| HKDF-SHA256, SHA-256 | `libcrux-hkdf`, `libcrux-sha2` | HACL\* |
+| ChaCha20-Poly1305, XChaCha20-Poly1305 | `libcrux-chacha20poly1305` | HACL\* |
+| Keyed BLAKE2s | `libcrux-blake2` | HACL\*; WireGuard's own MAC construction |
+| Classic McEliece 6688128 | `classic-mceliece-rust` | The only maintained candidate; zeroizes; pure Rust. Unaudited, as every implementation is (below) |
+| NTS client | `ntp-proto`, pinned exactly | The only Rust NTS client; audited, `forbid(unsafe_code)`. Its API promises no stability, hence the exact pin. It brings rustls with aws-lc-rs, so the build needs a C compiler whatever else is chosen |
+| Secret memory | `zeroize` | Audited by several of the organisations cargo-vet imports from |
+
+libcrux is pre-1.0 (0.0.x) with a published security policy that names no supported versions; kilotun pins exact versions and follows its advisories. None of these crates is covered by an imported cargo-vet audit, so each starts as an exemption.
+
+## Evidence
+
+[`scripts/bench/primitives`](../../scripts/bench/primitives) (`mise run bench:primitives`) checks that independent implementations agree, then times each. On 2026-12-11, on a Ryzen 7 7800X3D under Linux 7.3 with other load present:
+
+- ML-KEM-1024: libcrux and aws-lc-rs agree on 200 random encapsulations, each direction half.
+- X25519: RFC 7748's first vector passes in libcrux and x25519-dalek, and they agree on 1000 random pairs.
+- mceliece6688128: no maintained second implementation exists to agree with, so `kilotun-proto`'s tests check NIST's known-answer vectors.
+
+| Operation | Median µs |
+| --- | --- |
+| ML-KEM-1024 keygen / encaps / decaps, libcrux | 24.5 / 21.8 / 22.1 |
+| ML-KEM-1024 keygen / encaps / decaps, aws-lc-rs | 15.2 / 16.0 / 18.2 |
+| X25519, libcrux / x25519-dalek | 30.9 / 36.3 |
+| mceliece6688128 keygen / encaps / decaps, classic-mceliece-rust | 959,524 / 63.0 / 39,637 |
+
+ML-KEM and X25519 cost tens of microseconds in every candidate, against an exchange every two minutes, so speed decides nothing there and proofs decide everything.
+
+## Classic McEliece
+
+No audited or verified implementation exists, in Rust or in liboqs. The other candidate, `pqcrypto-classicmceliece` (PQClean's C behind a safe API, 0.05 ms per decapsulation), is unmaintained along with PQClean itself ([RUSTSEC-2026-0167](https://rustsec.org/advisories/RUSTSEC-2026-0167), [RUSTSEC-2026-0162](https://rustsec.org/advisories/RUSTSEC-2026-0162)) and its key types don't zeroize. `classic-mceliece-rust` is a port of the reference code, zeroizes with its `zeroize` feature, and had its last release in 2025-02 with no security policy; kilotun pins it exactly and checks NIST's known-answer vectors.
+
+Its 40 ms decapsulation is a denial-of-service budget: the responder decapsulates for every InitHello that passes mac1, the cookie and the rate limits. `rate_global` is therefore 5 a second, a fifth of a core under a flood from addresses that each prove reachability, and still far above one peer's one exchange every two minutes.

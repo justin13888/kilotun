@@ -1,0 +1,48 @@
+//! The command line: `kilotun <command>`.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+/// kilotun: WireGuard whose PSK a hybrid post-quantum key exchange replaces on a schedule.
+#[derive(Parser, Debug)]
+#[command(version, about)]
+pub struct Cli {
+    /// What to do.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// The commands.
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Run the daemon.
+    Run {
+        /// The config file.
+        #[arg(short, long, default_value = crate::config::DEFAULT_PATH)]
+        config: PathBuf,
+    },
+    /// Generate this host's static key pairs into a new directory (`docs/spec/keys.md`).
+    Keygen {
+        /// The directory to create, mode 0700.
+        dir: PathBuf,
+    },
+    /// Print the peer ID and the public key files' SHA-256 hashes of a key directory, for
+    /// pinning in a peer's config.
+    Pubkey {
+        /// A directory `keygen` wrote, or a peer's public key directory.
+        dir: PathBuf,
+    },
+    /// Load and check a config and every key it names, then exit.
+    CheckConfig {
+        /// The config file.
+        #[arg(short, long, default_value = crate::config::DEFAULT_PATH)]
+        config: PathBuf,
+    },
+    /// Print the health document of a running daemon (`docs/spec/health.md`).
+    Health {
+        /// The health socket.
+        #[arg(short, long, default_value = crate::health::DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+}

@@ -1,0 +1,29 @@
+# release-plz: release PRs, the tag, the GitHub release and crates.io
+# (docs/decisions/0004-releases.md). Both crates release together under one version, one tag and
+# one changelog, CHANGELOG.md, written by git-cliff's rules in cliff.toml.
+
+[workspace]
+changelog_config = "cliff.toml"
+changelog_update = false
+git_release_enable = false
+git_tag_enable = false
+dependencies_update = false
+pr_labels = ["release"]
+pr_name = "chore(release): v{{ version }}"
+
+[[package]]
+name = "kilotun-proto"
+version_group = "kilotun"
+
+[[package]]
+name = "kilotun"
+version_group = "kilotun"
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["kilotun-proto"]
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+# The release workflow attaches the binaries and their attestations, then publishes the draft.
+git_release_enable = true
+git_release_name = "v{{ version }}"
+git_release_draft = true

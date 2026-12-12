@@ -31,10 +31,13 @@ local linters = new Mapping<String, Step> {
 local scopes = List(
     // Crates
     "kilotun",
+    "proto",
     // Areas
     "kex",
     "wg",
     "nts",
+    "model",
+    "bench",
     "config",
     "deps",
     "ci",
