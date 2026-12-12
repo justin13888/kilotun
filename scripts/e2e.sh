@@ -369,8 +369,12 @@ scenario_performance() {
   else
     echo "  netem unavailable here (sch_netem not loaded): measuring without it"
   fi
-  ip netns exec r iperf3 -s >/dev/null 2>&1 &
+  # One server per link: iperf3 serves one test at a time, and a test that bursty loss leaves
+  # half torn down must not make the other link's runs fail as busy.
+  ip netns exec r iperf3 -s -B 10.0.0.2 >/dev/null 2>&1 &
+  ip netns exec r iperf3 -s -B 10.1.0.2 >/dev/null 2>&1 &
   wait_for 5 ip netns exec i iperf3 -c 10.0.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
+  wait_for 5 ip netns exec i iperf3 -c 10.1.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
   if [[ $PERF_PHASES == *spec* ]]; then
     perf_compare spec
   fi
@@ -415,6 +419,7 @@ switch_probe() {
 # bare_link: wg1 on 10.1.0.0/24, a fixed PSK, no daemon.
 bare_link() {
   local psk h n
+  umask 077
   psk=$(wg genpsk)
   for h in i r; do
     wg genkey >"$WORK/$h/bare.key"
@@ -477,14 +482,19 @@ PY
 
 # iperf LINK DIRECTION ADDRESS TAG
 iperf() {
-  local reverse=()
+  local reverse=() attempt out="$WORK/perf/$1-$2-$4.json"
   [[ $2 == down ]] && reverse=(-R)
   mkdir -p "$WORK/perf"
-  # Bursty loss can cost iperf3 its control connection, on either link; one retry.
-  ip netns exec i iperf3 -c "$3" -P 4 -t "$PERF_SECONDS" -J "${reverse[@]}" \
-    >"$WORK/perf/$1-$2-$4.json" ||
-    ip netns exec i iperf3 -c "$3" -P 4 -t "$PERF_SECONDS" -J "${reverse[@]}" \
-      >"$WORK/perf/$1-$2-$4.json" || fail "iperf3 over $1 failed twice"
+  # Bursty loss can cost iperf3 its control connection, on either link: up to three tries.
+  for attempt in 1 2 3; do
+    if ip netns exec i iperf3 -c "$3" -P 4 -t "$PERF_SECONDS" -J "${reverse[@]}" >"$out"; then
+      return
+    fi
+    echo "  iperf3 over $1 ($2), try $attempt: $(python3 -I -c \
+      'import json,sys; print(json.load(open(sys.argv[1])).get("error"))' "$out" 2>&1)"
+    sleep 5
+  done
+  fail "iperf3 over $1 failed three times"
 }
 
 setup
