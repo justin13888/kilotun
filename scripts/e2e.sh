@@ -267,6 +267,10 @@ scenario_recovery_down() {
   wait_for 10 ping_tunnel || fail "no traffic after recovery"
 }
 
+listening() {
+  [[ -n $(ip netns exec r ss -Hltn src "$1") ]]
+}
+
 recovery_blocked() {
   [[ $(health i 'p["dark"] and p["recovery"] is not None') == True ]]
 }
@@ -376,8 +380,11 @@ scenario_performance() {
   # half torn down must not make the other link's runs fail as busy.
   ip netns exec r iperf3 -s -B 10.0.0.2 >/dev/null 2>&1 &
   ip netns exec r iperf3 -s -B 10.1.0.2 >/dev/null 2>&1 &
-  wait_for 5 ip netns exec i iperf3 -c 10.0.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
-  wait_for 5 ip netns exec i iperf3 -c 10.1.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
+  # Listening is checked on r itself: a test run across the impaired link could stall for
+  # seconds in a loss burst, and the measured runs retry for that already.
+  for addr in 10.0.0.2 10.1.0.2; do
+    wait_for 5 listening "$addr:5201" || fail "no iperf3 server on $addr"
+  done
   if [[ $PERF_PHASES == *spec* ]]; then
     perf_compare spec
   fi
