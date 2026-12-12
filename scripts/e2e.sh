@@ -2,7 +2,8 @@
 # End-to-end: two kilotun daemons, each in its own network namespace, over kernel WireGuard and a
 # veth pair standing in for the network (README, Verification). Runs rootless: it re-executes
 # itself in a new user, mount and network namespace, so it needs no privileges and leaves nothing
-# behind. Usage: scripts/e2e.sh [scenario ...]; with none, every scenario runs.
+# behind. Usage: scripts/e2e.sh [scenario ...]; with none, every scenario runs. E2E_BIN=PATH tests
+# that binary instead of a fresh build.
 #
 # Stepping the OS clock needs root outside the namespace, so the clock_step scenario runs only
 # with E2E_CLOCK=sudo, which lets a helper here run `sudo date` when the scenario asks. The step
@@ -11,7 +12,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ "${KILOTUN_E2E_INNER:-}" != 1 ]]; then
-  cargo build --release --locked -p kilotun
+  # E2E_BIN tests a given binary, such as a release download, instead of building one.
+  [[ -n ${E2E_BIN:-} ]] || cargo build --release --locked -p kilotun
   clock=()
   if [[ ${E2E_CLOCK:-} == sudo ]]; then
     ctl=$(mktemp -d)
@@ -30,7 +32,7 @@ if [[ "${KILOTUN_E2E_INNER:-}" != 1 ]]; then
   exit "$status"
 fi
 
-BIN=$PWD/target/release/kilotun
+BIN=$(realpath "${E2E_BIN:-target/release/kilotun}")
 WORK=$(mktemp -d)
 # E2E_KEEP=1 keeps the logs and measurements for a look afterwards.
 trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true
@@ -256,8 +258,9 @@ scenario_recovery_down() {
   ip -n i link set veth-i down
   stop i
   start i
-  wait_for 60 recovery_blocked || fail "health never said recovery is blocked"
-  [[ $(health i 'p["dark"]') == True ]] || fail "not dark while recovery is blocked"
+  # One reading, so dark and the reason come from the same moment.
+  wait_for 60 recovery_blocked ||
+    fail "health never said dark with recovery blocked: $(health i 'p["dark"], p["recovery"]')"
   ! ping_tunnel || fail "traffic without a PSK"
   ip -n i link set veth-i up
   wait_for 120 up || fail "no recovery once the path was back"
@@ -265,7 +268,7 @@ scenario_recovery_down() {
 }
 
 recovery_blocked() {
-  [[ $(health i 'p["recovery"]') != None ]]
+  [[ $(health i 'p["dark"] and p["recovery"] is not None') == True ]]
 }
 
 # Hostile recovery path: I's recovery goes through a proxy that replays, reorders, truncates and
