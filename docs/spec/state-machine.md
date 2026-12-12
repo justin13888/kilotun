@@ -86,11 +86,11 @@ On `SIGHUP` the daemon rereads its config. A peer whose keys were removed has it
 
 ## Timers
 
-The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them: the end-to-end tests shorten `epoch_interval` with the daemon's hidden `run --epoch-interval SECONDS`. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
+The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them: the end-to-end tests shorten `epoch_interval` with the daemon's hidden `run --epoch-interval SECONDS`. `epoch_interval` and the recovery bound are confirmed by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
 
 | Timer | Why |
 | --- | --- |
-| `epoch_interval` (provisional) | WireGuard's `REKEY_AFTER_TIME`, 120 s: rotating faster gives no session a newer PSK |
+| `epoch_interval` | WireGuard's `REKEY_AFTER_TIME`, 120 s: rotating faster gives no session a newer PSK |
 | `desync_after` | `REKEY_AFTER_TIME`, three `REKEY_TIMEOUT`s of 5 s, and one 25 s keepalive interval |
 | `fallback_wait` | Three of WireGuard's handshake retries |
 | `exchange_timeout` | Far longer than a round trip with every retransmission |

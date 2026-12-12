@@ -10,6 +10,7 @@ How a release is cut, what it contains, and how a deployer checks it.
 
 - **What ships.** Both crates on crates.io, `kilotun-proto` and `kilotun`, released together under one version; and on the GitHub release, static Linux binaries for x86_64 and aarch64 (musl), `SHA256SUMS`, and a Sigstore-signed build provenance attestation.
 - **Release PRs from [release-plz](https://release-plz.dev).** Every push to master refreshes one PR that bumps the version from the Conventional Commits since the last release and writes CHANGELOG.md with git-cliff's rules in `cliff.toml`. Merging it releases ([`release.yml`](../../.github/workflows/release.yml)).
+- **Pre-releases.** A version with a pre-release part, such as `0.1.0-alpha.1`, ships its binaries, checksums and attestation as a GitHub pre-release, cut by the manual path below; crates.io gets its first version at `0.1.0`.
 - **crates.io by Trusted Publishing.** CI publishes with a short-lived token from GitHub's OIDC identity, so no crates.io token is stored anywhere. The first version is published by hand, because Trusted Publishing can only be configured for a crate that exists.
 - **Reproducible binaries.** Each target is built twice, on two runners, with a pinned toolchain, `SOURCE_DATE_EPOCH` from the commit, and every build path remapped ([`scripts/release-build.sh`](../../scripts/release-build.sh)). The release fails unless both copies match byte for byte.
 

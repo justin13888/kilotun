@@ -106,7 +106,7 @@ Under load, R answers InitHello with a cookie instead, and I repeats with mac2: 
 
 ### Rotation and recovery
 
-- **Epochs.** The initiator starts an exchange on a fixed schedule on the monotonic clock. Each exchange yields PSK n+1 from the chain and the epoch number. The interval is set against WireGuard's own rekey timers ([Left to measure](#left-to-measure)).
+- **Epochs.** The initiator starts an exchange on a fixed schedule on the monotonic clock. Each exchange yields PSK n+1 from the chain and the epoch number. The interval is set against WireGuard's own rekey timers ([decision 0005](docs/decisions/0005-epoch-interval.md)).
 - **Install.** The responder installs PSK n+1 when InitConf checks out, and acknowledges inside the tunnel; the initiator installs it on the acknowledgement. The live WireGuard session keeps its current keys meanwhile, so a switch costs no packets.
 - **Forward secrecy in practice.** Ephemeral keys are zeroized when their exchange ends, and a PSK when it is replaced. The one exception is the desync fallback: a PSK the initiator sent in InitConf whose acknowledgement never came, which the responder may have installed; it is kept until the next exchange completes. Nothing is written to disk.
 - **Replay.** InitHello carries no timestamp. A replayed one costs the responder a reply and no state, and the exchange can't complete without the initiator's ephemeral private key, so a tampered clock can't lock a peer out: the state-disruption attack Rosenpass's paper describes.
@@ -162,7 +162,7 @@ The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers 
 
 ## Deployment
 
-What a deployer needs to begin. No release is published yet.
+What a deployer needs to begin; [docs/deploy.md](docs/deploy.md) has the steps.
 
 **Roles.** Each tunnel has one of each:
 
@@ -201,11 +201,11 @@ allowed_ips = ["10.0.0.1/32"]
 
 **Health.** A local socket reports the last handshake's age, the PSK epoch's age, recoveries, rejected packets, NTS quorum and the OS clock's offset, for any monitor to alert on.
 
-**Releases.** Install only a signed, reproducible release whose signature and hash you check against a pin.
+**Releases.** Install only a signed, reproducible release whose hash and attestation you check ([deploy.md](docs/deploy.md#1-install-the-binary-both-hosts)).
 
 **First start and restarts.** The tunnel is down until the first exchange completes over recovery, after every start of either end. It never comes up classical meanwhile.
 
-**Revocation.** Remove the peer's public keys from the config and reload.
+**Revocation.** Replace the peer's public keys with its new ones and reload, or stop the daemon; either drops the old PSK at once ([deploy.md](docs/deploy.md#running-it)).
 
 ## Verification
 
@@ -224,7 +224,7 @@ A TLA+ model of the epoch and recovery state machine, checked by TLC: no session
 - **PSK desync** (the responder installs the next epoch, the initiator doesn't): the handshake fails, the initiator falls back to the unacknowledged PSK, then runs recovery and installs a fresh PSK on both ends, within the spec's recovery bound and with no human step.
 - **Daemon restart or host reboot**, either end: no PSK survives; the initiator runs recovery; a capture during the gap shows no data under a classical-only or stale PSK.
 - **OS clock stepped an hour back, then forward**, on one end: the daemon's NTS time keeps its schedule and its health names the offset; WireGuard's timestamp check is the only part that sees the OS clock, and recovery brings the tunnel back if it refuses handshakes.
-- **Hostile recovery path** (a proxy that replays, reorders, truncates and rewrites): every altered or replayed message is dropped silently, no PSK is installed from it, the rejected-packet counter rises, and a clean exchange succeeds once one gets through.
+- **Hostile recovery path** (a proxy that replays, reorders, truncates and rewrites): every altered message is dropped silently, and every replayed one too except an InitHello, which costs the responder a stateless reply the initiator then drops ([Rotation and recovery](#rotation-and-recovery)); no PSK is installed from any of them, the rejected-packet counter rises, and a clean exchange succeeds once one gets through.
 - **Recovery path down when recovery is needed:** the tunnel stays down rather than fall back to a classical key; the health says recovery is blocked and why; the tunnel recovers by itself once the path is back.
 - **Unauthenticated flood** (random UDP, replayed handshakes, valid-mac1 initiations at line rate, to every open port): no reply to random packets, no reply larger than its request, and the live tunnel's throughput within the run's error.
 - **NTS unreachable** for an hour: rotation continues on the monotonic clock, lost quorum is reported, and the OS clock's word alone is never taken for wall time.
@@ -258,12 +258,7 @@ The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM
 - **Recovery on its own port** (2026-12-11, superseding 2026-12-10's recovery on the WireGuard port). Kernel WireGuard was chosen ([decision 0003](docs/decisions/0003-data-plane.md)), and its port can't answer kilotun's messages, so the responder opens a second UDP port, with the same defences.
 - **External review** (2026-12-10). An independent review of the spec, the formal model and the code is required before kilotun carries production traffic; the maintainer arranges who and when then. Its author can't be the only check on a key exchange.
 - **Classic McEliece implementation** (2026-12-11). classic-mceliece-rust: no audited implementation exists, and the only other candidate is unmaintained ([decision 0002](docs/decisions/0002-crates.md)).
-
-## Left to measure
-
-Choices this repo settles by measurement or review, each recorded in [docs/decisions](docs/decisions/README.md):
-
-- **Epoch interval**, provisionally WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs ([decision 0005](docs/decisions/0005-epoch-interval.md)).
+- **Epoch interval** (2026-12-12). WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs: switches cost no measurable throughput, and recovery stays inside its bound ([decision 0005](docs/decisions/0005-epoch-interval.md)).
 
 ## Contributing
 

@@ -28,6 +28,8 @@ allowed_ips = ["10.0.0.1/32"]            # WireGuard's AllowedIPs for the peer
 
 Each key, its default and when it is required are documented on [`Config`](../../crates/kilotun/src/config.rs), which the file deserializes into.
 
+kilotun owns the interface's WireGuard settings: it creates the interface if it is missing, sets its private key and listen port, manages its one peer, and brings it up ([`dataplane::kernel`](../../crates/kilotun/src/dataplane/kernel.rs)). The interface's own address and routes belong to the OS: for example, a drop-in for the unit that creates the interface and assigns its address before the daemon starts ([deploy.md](../deploy.md#4-the-tunnel-address)). The in-tunnel sockets bind to the interface by name, so kilotun starts without the address, but nothing crosses the tunnel until it is assigned.
+
 The initiator sets WireGuard's persistent keepalive for its peer to 25 s. Timers aren't configurable: they are part of the protocol ([state-machine.md](state-machine.md#timers)).
 
 `SIGHUP` rereads the file ([state-machine.md](state-machine.md#revocation-and-reload)). A file that no longer loads is refused and the running config kept.
