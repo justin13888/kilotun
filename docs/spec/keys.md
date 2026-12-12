@@ -45,6 +45,6 @@ key     the rest  exactly the size `kind` implies
 - **Loading checks.** The daemon refuses to start if a secret file is readable by anyone but its owner, if any file has the wrong magic, kind or length, or if a public key doesn't match its secret key.
 - **Pinning.** The config MAY pin a peer's McEliece public key by the SHA-256 of its file, as `sha256sum` prints it. The daemon refuses a file that doesn't match.
 
-Secret keys are read into locked memory and zeroized when dropped ([process.md](process.md)). They are never logged, never written by the daemon outside `keygen`, and never part of an error message.
+Secret keys are read into locked memory and zeroized when dropped ([hardening.md](../hardening.md)). They are never logged, never written by the daemon outside `keygen`, and never part of an error message.
 
 [FIPS 203]: https://web.archive.org/web/20261209113052/https://csrc.nist.gov/pubs/fips/203/final

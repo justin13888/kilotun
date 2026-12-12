@@ -1,4 +1,4 @@
-//! Message payloads: one struct per message, fields in wire order (`docs/spec/wire/*.md`).
+//! Message payloads: one struct per message, fields in wire order (`docs/spec/exchange.md`).
 //!
 //! Public keys and ciphertexts are boxed, so a message moves without copying kilobytes.
 
@@ -19,7 +19,7 @@ pub const HELLO_LEN: usize = 3480;
 const ML: usize = mlkem1024::CIPHERTEXT_LEN;
 const CM: usize = mceliece6688128::CIPHERTEXT_LEN;
 
-/// I to R (`docs/spec/wire/init-hello.md`). Padded with zeros to [`HELLO_LEN`].
+/// I to R (`docs/spec/exchange.md`, InitHello). Padded with zeros to [`HELLO_LEN`].
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InitHello {
     /// I's ephemeral X25519 public key.
@@ -34,7 +34,7 @@ pub struct InitHello {
     pub id: [u8; SEALED_ID_LEN],
 }
 
-/// R to I (`docs/spec/wire/resp-hello.md`).
+/// R to I (`docs/spec/exchange.md`, RespHello).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RespHello {
     /// R's ephemeral X25519 public key.
@@ -51,7 +51,7 @@ pub struct RespHello {
     pub auth: [u8; TAG_LEN],
 }
 
-/// I to R (`docs/spec/wire/init-conf.md`).
+/// I to R (`docs/spec/exchange.md`, InitConf).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InitConf {
     /// The biscuit from `RespHello`, byte for byte.
@@ -60,7 +60,7 @@ pub struct InitConf {
     pub conf: [u8; TAG_LEN],
 }
 
-/// R to I (`docs/spec/wire/ack.md`).
+/// R to I (`docs/spec/exchange.md`, Ack).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Ack {
     /// R's acknowledgement tag.
@@ -199,12 +199,12 @@ mod tests {
 
     #[test]
     fn layouts_match_the_spec() {
-        // docs/spec/wire/init-hello.md: fields end at 3424, then 56 bytes of padding.
+        // docs/spec/exchange.md, InitHello: fields end at 3424, then 56 bytes of padding.
         assert_eq!(
             X25519_LEN + mlkem1024::PUBLIC_KEY_LEN + ML + CM + SEALED_ID_LEN,
             3424
         );
-        // docs/spec/wire/resp-hello.md: no padding.
+        // docs/spec/exchange.md, RespHello: no padding.
         assert_eq!(X25519_LEN + 2 * ML + CM + BISCUIT_LEN + TAG_LEN, HELLO_LEN);
         assert_eq!(InitConf::LEN, 104);
         assert_eq!(HELLO_LEN, 3 * super::super::FRAGMENT_LEN);

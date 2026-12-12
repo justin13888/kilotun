@@ -1,4 +1,4 @@
-//! The config file (`docs/spec/config.md`).
+//! The config file; `dist/kilotun.toml` is an annotated example.
 //!
 //! [`Config`] is the file as written. Unknown keys are refused, so a typo can't fall back to a
 //! default. Loading also reads and checks every key file the config names; a config that loads

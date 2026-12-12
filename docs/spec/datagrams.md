@@ -1,6 +1,6 @@
 # Datagrams
 
-Every kilotun message travels in one or more UDP datagrams of at most 1200 bytes, so each fits a 1280-byte IPv6 path with room for IP and UDP headers, and fits inside WireGuard's tunnel with its usual MTU. kilotun never relies on IP fragmentation. Every size here is a constant in [`wire`](../../../crates/kilotun-proto/src/wire/mod.rs), and the tests check the two agree.
+Every kilotun message travels in one or more UDP datagrams of at most 1200 bytes, so each fits a 1280-byte IPv6 path with room for IP and UDP headers, and fits inside WireGuard's tunnel with its usual MTU. kilotun never relies on IP fragmentation. Every size here is a constant in [`wire`](../../crates/kilotun-proto/src/wire/mod.rs), and the tests check the two agree.
 
 ## The envelope
 
@@ -14,11 +14,11 @@ offset  size  field
 3       1     count      how many fragments the message has, 1 to 3
 4       4     sidi       the initiator's session ID
 8       n     fragment   bytes index * 1160 to index * 1160 + n of the message's payload
-8+n     16    mac1       open-port.md
-24+n    16    mac2       open-port.md
+8+n     16    mac1       open-port.md#mac1
+24+n    16    mac2       open-port.md#cookies
 ```
 
-CookieReply has its own layout ([cookie-reply.md](cookie-reply.md)).
+CookieReply has its own layout ([open-port.md](open-port.md#cookies)).
 
 WireGuard's message types are a little-endian 32-bit 1 to 4, so their first byte is 1 to 4 and the next three are zero. kilotun's first byte is 0x81 or more, so one port can carry both and the first byte tells them apart.
 
@@ -26,11 +26,11 @@ WireGuard's message types are a little-endian 32-bit 1 to 4, so their first byte
 
 | Message | Payload | Fragments | Datagram bytes |
 | --- | --- | --- | --- |
-| [InitHello](init-hello.md) | 3480 | 3 | 3 × 1200 |
-| [RespHello](resp-hello.md) | 3480 | 3 | 3 × 1200 |
-| [InitConf](init-conf.md) | 104 | 1 | 144 |
-| [Ack](ack.md) | 16 | 1 | 56 |
-| [CookieReply](cookie-reply.md) | — | 1 | 64 |
+| [InitHello](exchange.md#inithello) | 3480 | 3 | 3 × 1200 |
+| [RespHello](exchange.md#resphello) | 3480 | 3 | 3 × 1200 |
+| [InitConf](exchange.md#initconf) | 104 | 1 | 144 |
+| [Ack](exchange.md#ack) | 16 | 1 | 56 |
+| [CookieReply](open-port.md#cookies) | — | 1 | 64 |
 
 Each reply is no larger than what triggered it, in bytes and in datagrams: RespHello against InitHello, Ack against InitConf, CookieReply against any one datagram.
 
@@ -45,6 +45,6 @@ The receiver reassembles by `(source address, type, sidi)`:
 - A message complete in every fragment is passed on and its buffer freed; one still incomplete `REASSEMBLY_TIMEOUT` after its first fragment is dropped.
 - Buffers are bounded: at most one message being reassembled per source address and type, and at most `REASSEMBLY_SLOTS` in all. When every slot is in use, a new message evicts the oldest.
 
-The receiver checks a datagram in this order, cheapest first, stopping at the first failure: length and header fields, version, mac1, mac2 when cookies are required, then reassembly. Nothing past mac1 runs for a datagram that fails it.
+The order in which the receiver checks a datagram, fragments included, is in [open-port.md](open-port.md).
 
-Timers and limits are in [state-machine.md](../state-machine.md#timers).
+Timers and limits are in [state-machine.md](state-machine.md#timers).

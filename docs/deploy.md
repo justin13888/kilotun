@@ -26,7 +26,7 @@ curl -fsSLo /etc/systemd/system/kilotun.service \
   "https://raw.githubusercontent.com/justin13888/kilotun/$VERSION/dist/kilotun.service"
 ```
 
-The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([process.md](spec/process.md)).
+The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([hardening.md](hardening.md)).
 
 ## 3. Keys (both hosts)
 
@@ -43,7 +43,7 @@ kilotun pubkey /etc/kilotun/private
 
 ## 4. The tunnel address (both hosts)
 
-kilotun configures the interface's WireGuard side and brings it up; its IP address is the OS's ([config.md](spec/config.md)). A drop-in creates the interface and assigns the address before the daemon starts:
+kilotun configures the interface's WireGuard side and brings it up; its IP address is the OS's. A drop-in creates the interface and assigns the address before the daemon starts:
 
 ```sh
 mkdir -p /etc/systemd/system/kilotun.service.d
@@ -58,7 +58,7 @@ Use `10.0.0.1/24` on the responder and `10.0.0.2/24` on the initiator, or any pa
 
 ## 5. Config
 
-`/etc/kilotun/kilotun.toml`, readable by `kilotun`. Every key is in [config.md](spec/config.md).
+`/etc/kilotun/kilotun.toml`, readable by `kilotun`. [`dist/kilotun.toml`](../dist/kilotun.toml) explains every key.
 
 On the **responder**, at `203.0.113.10`:
 

@@ -1,4 +1,4 @@
-//! Process hardening at start, before any key is read (`docs/spec/process.md`).
+//! Process hardening at start, before any key is read (`docs/hardening.md`).
 //!
 //! The daemon drops every capability but `CAP_NET_ADMIN`, sets no-new-privileges, turns off core
 //! dumps and `ptrace` access, and locks all its memory. Any step failing stops the start.
@@ -20,7 +20,7 @@ pub enum HardeningError {
 use rustix::io::Errno;
 use rustix::thread::CapabilitySet;
 
-/// Hardens the process (`docs/spec/process.md`, Privileges and Memory). Call before reading any
+/// Hardens the process (`docs/hardening.md`, Privileges and Memory). Call before reading any
 /// key, and before starting threads, since capabilities are per thread.
 ///
 /// With `allow_unlocked_memory`, a failure to lock memory is logged and ignored: see
@@ -39,7 +39,7 @@ pub fn harden(allow_unlocked_memory: bool) -> Result<(), HardeningError> {
 
 /// The least `RLIMIT_MEMLOCK` the daemon starts with. `mlockall` locks everything it maps, and
 /// the release binary peaked at 11 MiB in the end-to-end tests; the rest is headroom for NTS
-/// lookups' threads and TLS (`docs/spec/process.md`, Memory).
+/// lookups' threads and TLS (`docs/hardening.md`, Memory).
 pub const MEMLOCK_NEEDED: u64 = 64 << 20;
 
 /// Locks every current and future page, after checking that `RLIMIT_MEMLOCK` leaves room for
