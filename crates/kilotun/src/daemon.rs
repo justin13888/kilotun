@@ -116,12 +116,14 @@ impl<D: DataPlane> std::fmt::Debug for Core<D> {
 }
 
 impl<D: DataPlane> Core<D> {
-    /// Opens WireGuard, adds every peer dark, and starts the machine.
+    /// Opens WireGuard, adds every peer dark, and starts the machine. `epoch_interval`
+    /// replaces the spec's, for tests only.
     pub fn start(
         loaded: Loaded,
         mut dataplane: D,
         now: Instant,
         rng: &mut dyn Entropy,
+        epoch_interval: Option<Duration>,
     ) -> Result<(Self, Vec<Send>), D::Error> {
         let Loaded {
             config,
@@ -129,9 +131,11 @@ impl<D: DataPlane> Core<D> {
             peers,
         } = loaded;
         dataplane.open(&host.wireguard, config.listen_port)?;
+        let defaults = Timers::default();
         let timers = Timers {
             tunnel_port: config.tunnel_port,
-            ..Timers::default()
+            epoch_interval: epoch_interval.unwrap_or(defaults.epoch_interval),
+            ..defaults
         };
         let role = config.role;
         let states = peers
@@ -503,13 +507,16 @@ enum Exit {
 }
 
 /// Runs the daemon on the config at `path` until `SIGTERM` or `SIGINT`. Call
-/// [`crate::hardening::harden`] first.
-pub async fn run(path: &std::path::Path) -> Result<(), DaemonError> {
+/// [`crate::hardening::harden`] first. `epoch_interval` replaces the spec's, for tests only.
+pub async fn run(
+    path: &std::path::Path,
+    epoch_interval: Option<Duration>,
+) -> Result<(), DaemonError> {
     let mut rng = crate::entropy::OsEntropy;
     let mut loaded = crate::config::Config::load(path, &mut rng)?;
     loop {
         crate::logging::set_level(loaded.config.log);
-        match serve(loaded, path, &mut rng).await? {
+        match serve(loaded, path, &mut rng, epoch_interval).await? {
             Exit::Stop => return Ok(()),
             Exit::Reload(next) => loaded = *next,
         }
@@ -524,6 +531,7 @@ async fn serve(
     loaded: Loaded,
     path: &std::path::Path,
     rng: &mut crate::entropy::OsEntropy,
+    epoch_interval: Option<Duration>,
 ) -> Result<Exit, DaemonError> {
     use tokio::io::AsyncWriteExt as _;
     use tokio::signal::unix::{SignalKind, signal};
@@ -548,7 +556,7 @@ async fn serve(
     let dataplane = crate::dataplane::KernelWireGuard::new(&config.interface)
         .map_err(|e| DaemonError::DataPlane(e.to_string()))?;
     let now = Instant::now();
-    let (mut core, mut pending) = Core::start(loaded, dataplane, now, rng)
+    let (mut core, mut pending) = Core::start(loaded, dataplane, now, rng, epoch_interval)
         .map_err(|e| DaemonError::DataPlane(e.to_string()))?;
     let tunnel = udp(tunnel_bind, Some(&config.interface)).await?;
     let recovery = udp(recovery_bind, None).await?;
@@ -838,6 +846,7 @@ allowed_ips = ["10.0.0.1/32"]
                 FakeDp(1, wg.clone()),
                 now,
                 &mut rng,
+                None,
             )
             .unwrap();
             let (i, is) = Core::start(
@@ -845,6 +854,7 @@ allowed_ips = ["10.0.0.1/32"]
                 FakeDp(0, wg.clone()),
                 now,
                 &mut rng,
+                None,
             )
             .unwrap();
             let mut queue: Vec<_> = rs.into_iter().map(|s| (false, s)).collect();

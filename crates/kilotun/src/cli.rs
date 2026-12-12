@@ -26,6 +26,10 @@ pub enum Command {
         /// locked memory, secrets can reach swap.
         #[arg(long, hide = true)]
         allow_unlocked_memory: bool,
+        /// Seconds between exchanges, in place of the spec's 120. Only for tests, which need
+        /// many epochs in a short run.
+        #[arg(long, hide = true, value_parser = clap::value_parser!(u64).range(5..))]
+        epoch_interval: Option<u64>,
     },
     /// Generate this host's static key pairs into a new directory (`docs/spec/keys.md`).
     Keygen {

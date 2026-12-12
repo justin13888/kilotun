@@ -86,7 +86,7 @@ On `SIGHUP` the daemon rereads its config. A peer whose keys were removed has it
 
 ## Timers
 
-The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
+The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them: the end-to-end tests shorten `epoch_interval` with the daemon's hidden `run --epoch-interval SECONDS`. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
 
 | Timer | Why |
 | --- | --- |

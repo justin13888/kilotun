@@ -32,13 +32,15 @@ fn command(command: Command) -> Result<(), Error> {
         Command::Run {
             config,
             allow_unlocked_memory,
+            epoch_interval,
         } => {
             // Before any key is read, and before the runtime starts a thread.
             hardening::harden(allow_unlocked_memory)?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            Ok(runtime.block_on(daemon::run(&config))?)
+            let epoch_interval = epoch_interval.map(std::time::Duration::from_secs);
+            Ok(runtime.block_on(daemon::run(&config, epoch_interval))?)
         }
         Command::Keygen { dir } => {
             hardening::disable_core_dumps()?;
