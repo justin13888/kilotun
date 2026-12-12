@@ -1,6 +1,6 @@
 # Epochs, rotation and recovery
 
-Every schedule here runs on the monotonic clock. None reads wall time. A name like `EPOCH_INTERVAL` is the field `epoch_interval` of [`Timers`](../../crates/kilotun-proto/src/machine.rs) ([below](#timers)).
+Every schedule here runs on the monotonic clock. None reads wall time. A name like `EPOCH_INTERVAL` is the field `epoch_interval` of [`Timers`](../../crates/kilotun-proto/src/machine/mod.rs) ([below](#timers)).
 
 ## Paths
 
@@ -24,7 +24,7 @@ R holds nothing for an exchange in flight; the biscuit carries it.
 
 ## Dark
 
-At start, and whenever an end has no PSK it shares with its peer, it installs a fresh random PSK that it then forgets. WireGuard handshakes fail, so no session forms on X25519 alone. An end is **dark** from start until its first install. When it stops, it installs a random PSK again before exiting.
+At start, and whenever an end has no PSK it shares with its peer, it installs a fresh random PSK that it then forgets. WireGuard handshakes fail, so no session forms on X25519 alone. An end is **dark** from start until its first install. When it stops, it installs a random PSK again before exiting, removing and re-adding the WireGuard peer so that no session made with the old PSK outlives it.
 
 ## Initiator
 
@@ -86,7 +86,7 @@ On `SIGHUP` the daemon rereads its config. A peer whose keys were removed has it
 
 ## Timers
 
-The values are [`Timers::default`](../../crates/kilotun-proto/src/machine.rs); the protocol fixes them, and only tests change them. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
+The values are [`Timers::default`](../../crates/kilotun-proto/src/machine/mod.rs); the protocol fixes them, and only tests change them: the end-to-end tests shorten `epoch_interval` with the daemon's hidden `run --epoch-interval SECONDS`. Those marked provisional are set by measurement ([decision 0005](../decisions/0005-epoch-interval.md)). Why each is what it is:
 
 | Timer | Why |
 | --- | --- |

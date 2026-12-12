@@ -1,0 +1,56 @@
+# kilotun's systemd unit (docs/spec/process.md). Create the user first:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin kilotun
+[Unit]
+Description=kilotun: post-quantum PSK rotation for WireGuard
+Documentation=https://github.com/justin13888/kilotun
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/kilotun run --config /etc/kilotun/kilotun.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+
+User=kilotun
+Group=kilotun
+RuntimeDirectory=kilotun
+RuntimeDirectoryMode=0750
+
+# One capability, to configure WireGuard; the daemon drops everything else itself.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @swap @reboot @module @obsolete
+SystemCallArchitectures=native
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+UMask=0077
+
+# No core dumps; all memory locked, so no secret reaches swap. The McEliece keys alone are
+# about 1 MB a peer; 256 MB leaves room for the runtime and TLS.
+LimitCORE=0
+LimitMEMLOCK=256M
+
+[Install]
+WantedBy=multi-user.target

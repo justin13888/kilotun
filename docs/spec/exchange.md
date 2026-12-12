@@ -52,7 +52,7 @@ ck = mix(ck, "responder auth", auth)
 
 R sends RespHello carrying `sidi, xpk_r, ct3, ct4, ct5, biscuit, auth` ([layout](wire/resp-hello.md)), then forgets everything: the ephemeral key, the shared secrets and `ck`. What it needs later travels in the biscuit.
 
-I finds the pending exchange by `sidi`, repeats the steps with `X25519(xsk_e, xpk_r)` and its own decapsulations, and checks `auth`. A valid `auth` proves the sender decapsulated `ct1` and `ct2`, so it holds both of R's static secret keys. I then deletes `xsk_e` and `msk_e`.
+I finds the pending exchange by `sidi`, repeats the steps with `X25519(xsk_e, xpk_r)` and its own decapsulations, and checks `auth`. A valid `auth` proves the sender decapsulated `ct1` and `ct2`, so it holds both of R's static secret keys. I then deletes `xsk_e` and `msk_e`. A RespHello whose `auth` fails is dropped and I keeps waiting, so a forged one can't end the exchange.
 
 ## InitConf
 

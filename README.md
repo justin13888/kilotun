@@ -150,7 +150,7 @@ The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers 
 
 - **Schedules run on the monotonic clock.** Epochs, retries and rate limits never need wall time, so a stepped clock can't stop rotation.
 - **Wall time is checked, not trusted.** The daemon reports when the OS clock strays from its NTS view. That matters because WireGuard's replay check uses timestamps: a responder that once saw a timestamp far in the future refuses every later handshake ([Rosenpass whitepaper][rosenpass]). The kernel takes its timestamps from the OS clock, so when a recovery installs a PSK, the responder re-adds the peer, which clears the stored timestamp: a stepped clock costs one recovery, not an outage.
-- **Cold start.** As with chrony's `nocerttimecheck`, the first NTS key exchange may skip the certificate's date check; two servers must still agree.
+- **Cold start.** Certificates are always checked in full. An OS clock wrong enough to fail that check shows as lost NTS quorum, and rotation carries on.
 - **NTS down:** rotation continues, and the daemon's health says so.
 
 ### Hardening
@@ -219,7 +219,7 @@ So far ProVerif finishes the scenarios with no family broken, with X25519 broken
 
 A TLA+ model of the epoch and recovery state machine, checked by TLC: no session on a PSK nobody exchanged, and after any finite run of faults the tunnel comes back by itself. The models are the audit target: the spec stays only as large as they can cover ([decision 0001](docs/decisions/0001-formal-tools.md)).
 
-**Failure behaviour.** Each scenario has a test, and each must pass before kilotun carries real traffic:
+**Failure behaviour.** Each scenario has a test in [scripts/e2e.sh](scripts/e2e.sh) (`mise run e2e`), two daemons over kernel WireGuard in network namespaces, and each must pass before kilotun carries real traffic:
 
 - **PSK desync** (the responder installs the next epoch, the initiator doesn't): the handshake fails, the initiator falls back to the unacknowledged PSK, then runs recovery and installs a fresh PSK on both ends, within the spec's recovery bound and with no human step.
 - **Daemon restart or host reboot**, either end: no PSK survives; the initiator runs recovery; a capture during the gap shows no data under a classical-only or stale PSK.

@@ -4,16 +4,17 @@ This is the normative specification. The [README](../../README.md) says what kil
 
 | File | | Code |
 | --- | --- | --- |
-| [primitives.md](primitives.md) | The algorithms, and the KDF chain's operations | [`kem`](../../crates/kilotun-proto/src/kem.rs) |
+| [primitives.md](primitives.md) | The algorithms, and the KDF chain's operations | [`crypto`](../../crates/kilotun-proto/src/crypto.rs), [`kem`](../../crates/kilotun-proto/src/kem.rs) |
 | [keys.md](keys.md) | Static keys, peer IDs and the key file format | [`keys`](../../crates/kilotun-proto/src/keys.rs) |
 | [exchange.md](exchange.md) | The three-message exchange and the acknowledgement, step by step | [`exchange`](../../crates/kilotun-proto/src/exchange.rs) |
 | [wire/](wire/README.md) | Datagrams: the envelope, fragments, and each message's layout | [`wire`](../../crates/kilotun-proto/src/wire/mod.rs) |
 | [open-port.md](open-port.md) | mac1, cookies, rate limits and the no-amplification rule | [`open_port`](../../crates/kilotun-proto/src/open_port.rs) |
-| [state-machine.md](state-machine.md) | Epochs, rotation, desync, recovery, and every timer | [`machine`](../../crates/kilotun-proto/src/machine.rs) |
+| [state-machine.md](state-machine.md) | Epochs, rotation, desync, recovery, and every timer | [`machine`](../../crates/kilotun-proto/src/machine/) |
 | [time.md](time.md) | The NTS clock | [`nts`](../../crates/kilotun/src/nts.rs) |
 | [config.md](config.md) | The configuration file | [`config`](../../crates/kilotun/src/config.rs) |
 | [health.md](health.md) | The health socket | [`health`](../../crates/kilotun/src/health.rs) |
 | [process.md](process.md) | Privileges, memory and logs | [`hardening`](../../crates/kilotun/src/hardening.rs) |
+| [test-vectors/](test-vectors/README.md) | One complete exchange, byte for byte | [`exchange` tests](../../crates/kilotun-proto/src/exchange.rs) |
 
 ## Conventions
 

@@ -10,6 +10,7 @@
 //! Secrets ([`secret`]) are zeroized on drop, live on the heap so moves don't copy them, and have
 //! no `Clone` or printing `Debug`.
 
+pub mod crypto;
 pub mod exchange;
 pub mod ids;
 pub mod kem;

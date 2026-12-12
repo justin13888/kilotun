@@ -27,7 +27,7 @@ libcrux is pre-1.0 (0.0.x) with a published security policy that names no suppor
 
 - ML-KEM-1024: libcrux and aws-lc-rs agree on 200 random encapsulations, each direction half.
 - X25519: RFC 7748's first vector passes in libcrux and x25519-dalek, and they agree on 1000 random pairs.
-- mceliece6688128: no maintained second implementation exists to agree with, so `kilotun-proto`'s tests check NIST's known-answer vectors.
+- mceliece6688128: no maintained second implementation exists to agree with, so it is checked against NIST's known-answer vectors instead. The crate's own harness, run from its repository at tag v3.1.0 (whose `src/` is identical to the published crate's), produced all 100 counts of `PQCkemKAT_13932.rsp` with md5 `e7ad02c431ac9019820b7ce96654b240`, the value its `tests/katkem.sh` expects. `kilotun-proto`'s test `mceliece_passes_nist_known_answer_count_0` repeats count 0 through kilotun's own wrapper on every run, with NIST's CTR_DRBG.
 
 | Operation | Median µs |
 | --- | --- |
@@ -40,6 +40,6 @@ ML-KEM and X25519 cost tens of microseconds in every candidate, against an excha
 
 ## Classic McEliece
 
-No audited or verified implementation exists, in Rust or in liboqs. The other candidate, `pqcrypto-classicmceliece` (PQClean's C behind a safe API, 0.05 ms per decapsulation), is unmaintained along with PQClean itself ([RUSTSEC-2026-0167](https://rustsec.org/advisories/RUSTSEC-2026-0167), [RUSTSEC-2026-0162](https://rustsec.org/advisories/RUSTSEC-2026-0162)) and its key types don't zeroize. `classic-mceliece-rust` is a port of the reference code, zeroizes with its `zeroize` feature, and had its last release in 2025-02 with no security policy; kilotun pins it exactly and checks NIST's known-answer vectors.
+No audited or verified implementation exists, in Rust or in liboqs. The other candidate, `pqcrypto-classicmceliece` (PQClean's C behind a safe API, 0.05 ms per decapsulation), is unmaintained along with PQClean itself ([RUSTSEC-2026-0167](https://rustsec.org/advisories/RUSTSEC-2026-0167), [RUSTSEC-2026-0162](https://rustsec.org/advisories/RUSTSEC-2026-0162)) and its key types don't zeroize. `classic-mceliece-rust` is a port of the reference code, zeroizes with its `zeroize` feature, and had its last release in 2025-02 with no security policy; kilotun pins it exactly and checks NIST's known-answer vectors (above).
 
 Its 40 ms decapsulation is a denial-of-service budget: the responder decapsulates for every InitHello that passes mac1, the cookie and the rate limits. `rate_global` is therefore 5 a second, a fifth of a core under a flood from addresses that each prove reachability, and still far above one peer's one exchange every two minutes.

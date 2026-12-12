@@ -2,11 +2,24 @@
 //!
 //! The daemon reaches WireGuard only through [`DataPlane`], so the exchange's logic is tested
 //! against a fake and the kernel can be swapped for another implementation without touching it.
+//! [`KernelWireGuard`] is Linux's WireGuard, driven over generic netlink.
 
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use kilotun_proto::Psk;
+
+mod kernel;
+mod netlink;
+mod wireguard;
+
+#[cfg(test)]
+mod kernel_tests;
+#[cfg(test)]
+mod tests;
+
+pub use kernel::KernelWireGuard;
 
 /// A WireGuard peer, by its X25519 public key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -23,11 +36,24 @@ pub struct PeerSettings {
     pub keepalive: Option<Duration>,
 }
 
+/// WireGuard's stamp of a peer's last completed handshake: the kernel's wall-clock time, only
+/// ever compared for change, never read as a time.
+///
+/// Wall time can step, so an age computed from it could be anything; a stamp that differs from
+/// the last one seen means a handshake completed in between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandshakeStamp {
+    /// Seconds, as the kernel's `__kernel_timespec` has them.
+    pub secs: i64,
+    /// Nanoseconds, as the kernel's `__kernel_timespec` has them.
+    pub nanos: i64,
+}
+
 /// One peer's state, as WireGuard reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerStatus {
-    /// Time since the last completed handshake, or `None` if none since the peer was added.
-    pub last_handshake: Option<Duration>,
+    /// The stamp of the last completed handshake, or `None` if none since the peer was added.
+    pub last_handshake: Option<HandshakeStamp>,
 }
 
 /// The WireGuard the daemon drives.
@@ -68,4 +94,45 @@ pub trait DataPlane {
 
     /// The peer's state.
     fn status(&mut self, peer: WgPeer) -> Result<PeerStatus, Self::Error>;
+}
+
+/// Why [`KernelWireGuard`] failed. Carries no key bytes: only operation names, errnos and the
+/// interface name.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// A system call failed, or the kernel refused a request.
+    #[error("{op}: {error}")]
+    Io {
+        /// What was being done.
+        op: &'static str,
+        /// The errno, from the system call or the kernel's netlink error.
+        error: io::Error,
+    },
+    /// The kernel's reply didn't parse.
+    #[error("malformed netlink reply: {0}")]
+    Malformed(&'static str),
+    /// Not a name Linux accepts for an interface.
+    #[error("invalid interface name {0:?}")]
+    InvalidInterfaceName(String),
+    /// Peer settings WireGuard can't take.
+    #[error("invalid peer settings: {0}")]
+    InvalidSettings(&'static str),
+    /// The peer isn't on the interface.
+    #[error("peer not on the interface")]
+    PeerNotFound,
+}
+
+impl Error {
+    fn io(op: &'static str, error: io::Error) -> Self {
+        Self::Io { op, error }
+    }
+
+    /// The errno, if this is a failed system call or a refusal from the kernel.
+    pub fn raw_os_error(&self) -> Option<i32> {
+        match self {
+            Self::Io { error, .. } => error.raw_os_error(),
+            _ => None,
+        }
+    }
 }

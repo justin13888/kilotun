@@ -4,9 +4,9 @@ The daemon keeps its own view of wall time from NTS ([RFC 8915]) and uses it for
 
 ## The NTS view
 
-- **Servers.** The config lists at least `quorum` NTS servers, which SHOULD be run by independent operators. The daemon runs an NTS key exchange with each (TCP 4460), then queries each over NTP (UDP 123) every `NTS_POLL`, 1024 s, with ±10% jitter.
+- **Servers.** The config lists at least `quorum` NTS servers, which SHOULD be run by independent operators. The daemon runs an NTS key exchange with each (TCP 4460), then queries each over NTP every `NTS_POLL` (UDP, at the address and port the key exchange names, usually 123), 1024 s, with ±10% jitter.
 - **Quorum.** A sample is each server's offset from the OS clock. The daemon has an NTS view when at least `quorum` servers' latest samples, none older than `3 × NTS_POLL`, agree within `NTS_AGREEMENT`, 250 ms. The view's offset is the median of the agreeing samples.
-- **Cold start.** Before the daemon has a view, it can't check a certificate's validity dates: the OS clock may be what is wrong. So, as chrony's `nocerttimecheck` does, its first key exchange with each server skips the date check and verifies everything else. Once it has a view, every later key exchange checks dates against the NTS view.
+- **Cold start.** Every key exchange checks the certificate in full, validity dates against the OS clock included. If the OS clock is wrong enough that the checks fail, the key exchanges fail: health reports no quorum and the log names the error, which is itself the signal. Rotation is unaffected.
 - **NTS down.** Without quorum the daemon reports it ([health.md](health.md)) and carries on: rotation needs no wall time.
 
 ## The OS clock

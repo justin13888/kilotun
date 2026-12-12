@@ -17,6 +17,12 @@ doc-valid-idents = [
   "ProVerif",
   "HKDF",
   "ChaCha20-Poly1305",
+  "XChaCha20-Poly1305",
+  "InitHello",
+  "RespHello",
+  "InitConf",
+  "CookieReply",
+  "BLAKE2s",
 ]
 # Tests state their expectations with unwrap/expect; a panic is the failure report.
 allow-unwrap-in-tests = true

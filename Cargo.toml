@@ -43,3 +43,9 @@ strip = "symbols"
 # A panic ends the process: no half-working state, and no unwinding through code holding keys.
 # Whatever the daemon held in RAM, PSKs included, goes with it; the peer recovers by itself.
 panic = "abort"
+
+# The KEMs are slow unoptimized (a McEliece key pair takes minutes), and tests generate keys.
+[profile.dev.package.classic-mceliece-rust]
+opt-level = 3
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3

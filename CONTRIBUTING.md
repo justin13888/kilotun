@@ -21,6 +21,8 @@ Every check is a `mise run <task>`; hooks and CI run the same tasks.
 | `model` | The formal models, each result checked against what it must be ([docs/model](docs/model/README.md)) |
 | `bench:dataplane`, `bench:primitives` | The measurements behind decisions [0003](docs/decisions/0003-data-plane.md) and [0002](docs/decisions/0002-crates.md) |
 | `msrv` | Build on the oldest supported Rust (`rust-version` in Cargo.toml) |
+| `e2e` | Two daemons over kernel WireGuard in rootless network namespaces, through the README's failure scenarios ([scripts/e2e.sh](scripts/e2e.sh)); needs `unshare`, `ip`, `nft` and the `wireguard` module |
+| `fuzz` | Each target in [fuzz/](fuzz/) for `FUZZ_SECONDS`, on a nightly toolchain |
 | `commits:check` | Every commit on the branch follows the convention |
 | `ci:light`, `ci:full` | What pull requests and pushes to master run; what a manual dispatch and nightly add |
 
@@ -31,7 +33,7 @@ What runs when:
 | pre-commit | Over the staged files, fixing what it can: rustfmt, clippy, taplo, typos, shellcheck, actionlint, zizmor |
 | commit-msg | The message follows the convention (hk's `check_conventional_commit`) |
 | pre-push | Every pushed commit's message (`scripts/commits.sh`; on a branch's first push, from the root), cargo-deny, cargo-vet, the dependency ledger, docs with warnings denied |
-| CI | The light tier always; the full tier adds clippy, tests, docs, MSRV and the formal models, which run only here |
+| CI | The light tier always; the full tier adds clippy, tests, docs, MSRV, the formal models, end-to-end tests and fuzzing, which run only here |
 
 ## Changes
 
@@ -47,4 +49,4 @@ What runs when:
 `ci-success` is the only required check; it passes when every job that ran passed.
 
 - **Pull requests and pushes to master**: the light tier: hook linters over the tree, cargo-deny, cargo-vet, the dependency ledger, commit messages, and the pull request title.
-- **Manual dispatch** and **nightly**: the full tier on top: clippy, tests, docs, MSRV and the formal models. Nightly runs on master only when master changed since the last passing nightly and nothing has landed for two hours.
+- **Manual dispatch** and **nightly**: the full tier on top: clippy, tests, docs, MSRV, the formal models, end-to-end tests and fuzzing. Nightly runs on master only when master changed since the last passing nightly and nothing has landed for two hours.

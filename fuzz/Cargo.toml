@@ -1,0 +1,34 @@
+# Fuzz targets for kilotun-proto's decoders and responder (cargo-fuzz, nightly). Not part of the
+# workspace and not shipped; `mise run fuzz` runs each briefly, and the nightly workflow longer.
+# `mise run deny` checks its advisories too.
+[package]
+name = "kilotun-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+kilotun-proto = { path = "../crates/kilotun-proto" }
+libfuzzer-sys = "=0.4.13"
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "responder"
+path = "fuzz_targets/responder.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

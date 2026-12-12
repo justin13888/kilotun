@@ -12,8 +12,24 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
+classic-mceliece-rust = { version = "=3.1.0", default-features = false, features = [
+  "mceliece6688128",
+  "zeroize",
+  "alloc",
+] }
+libcrux-blake2 = "=0.0.11"
+libcrux-chacha20poly1305 = "=0.0.12"
+libcrux-curve25519 = "=0.0.11"
+libcrux-hkdf = "=0.0.11"
+libcrux-ml-kem = "=0.0.13"
+libcrux-sha2 = "=0.0.11"
+rand_core = "0.6"
 thiserror = "2"
 zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# NIST's AES-256 CTR_DRBG, which drives the Classic McEliece known-answer test.
+aes = "=0.9.4"
 
 [lints]
 workspace = true

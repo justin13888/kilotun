@@ -17,6 +17,8 @@ cargo-deny = "0.22.3"
 "github:mozilla/cargo-vet" = "0.10.4"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 "github:taiki-e/cargo-hack" = "0.6.48"
+# Fuzzing, on a nightly toolchain (fuzz/)
+"cargo:cargo-fuzz" = "0.13.2"
 # The state machine model checker, TLC, runs on the JVM
 java = "temurin-21.0.13+9.0.LTS"
 # Linters
@@ -71,10 +73,11 @@ env = { RUSTDOCFLAGS = "-D warnings" }
 run = "cargo doc --workspace --all-features --no-deps --locked"
 
 [tasks.deny]
-description = "Licences, advisories, bans and sources; advisories for the primitives harness too"
+description = "Licences, advisories, bans and sources; advisories for the primitives harness and fuzz targets too"
 run = [
   "cargo deny --all-features check",
   "cargo deny --manifest-path scripts/bench/primitives/Cargo.toml --config deny.toml check advisories",
+  "cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml check advisories",
 ]
 
 [tasks.vet]
@@ -101,6 +104,17 @@ description = "Time the candidate primitives and check implementations agree (do
 dir = "scripts/bench/primitives"
 env = { CARGO_TARGET_DIR = "../../../target/bench/primitives" }
 run = "cargo run --release --locked"
+
+[tasks.fuzz]
+description = "Each fuzz target for FUZZ_SECONDS (60 by default), on the FUZZ_TOOLCHAIN nightly"
+run = [
+  "cargo +${FUZZ_TOOLCHAIN:-nightly} fuzz run -s none --target x86_64-unknown-linux-gnu decode -- -max_total_time=${FUZZ_SECONDS:-60}",
+  "cargo +${FUZZ_TOOLCHAIN:-nightly} fuzz run -s none --target x86_64-unknown-linux-gnu responder -- -max_total_time=${FUZZ_SECONDS:-60}",
+]
+
+[tasks.e2e]
+description = "Two daemons over kernel WireGuard in rootless network namespaces"
+run = "scripts/e2e.sh"
 
 [tasks."deps:check"]
 description = "Every direct dependency has a row in DEPENDENCIES.md"
@@ -129,4 +143,6 @@ run = [
   "mise run doc",
   "mise run msrv",
   "mise run model",
+  "mise run e2e",
+  "mise run fuzz",
 ]

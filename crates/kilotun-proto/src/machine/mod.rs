@@ -4,8 +4,16 @@
 //! [`Output`]s: datagrams to send, PSKs to install, drops to count. It never reads a clock or a
 //! socket. The caller calls `handle` with [`Input::Tick`] no later than [`Machine::deadline`].
 
+mod initiator;
+mod responder;
+#[cfg(test)]
+mod tests;
+
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
+
+pub use initiator::Initiator;
+pub use responder::Responder;
 
 use crate::keys::{Peer, StaticSecretKeys};
 use crate::open_port::DropReason;
@@ -18,6 +26,15 @@ pub enum Path {
     Tunnel,
     /// Outside it, over a path assumed hostile.
     Recovery,
+}
+
+impl std::fmt::Display for Path {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Tunnel => "tunnel",
+            Self::Recovery => "recovery",
+        })
+    }
 }
 
 /// What happens to a machine.
@@ -119,7 +136,9 @@ pub trait Machine: Sized {
     fn deadline(&self) -> Option<Instant>;
 }
 
-/// This host's identity: its peer description and its static secret keys.
+/// This host's identity: its peer description and its static secret keys. `Debug` shows the
+/// peer ID only; the secret keys' own `Debug` is redacted.
+#[derive(Debug)]
 pub struct Identity {
     /// Its own peer ID and public keys.
     pub public: Peer,
@@ -210,5 +229,36 @@ impl Default for Timers {
             rate_global: (5, 10),
             tunnel_port: 51821,
         }
+    }
+}
+
+impl Timers {
+    /// `d` scaled by a random factor in [0.8, 1.2): retransmission jitter.
+    fn jitter(d: Duration, rng: &mut dyn Entropy) -> Duration {
+        let mut b = [0; 4];
+        rng.fill(&mut b);
+        let unit = f64::from(u32::from_le_bytes(b)) / f64::from(u32::MAX);
+        d.mul_f64(0.8 + 0.4 * unit)
+    }
+}
+
+/// The drop reason a wire error counts as.
+fn wire_drop(e: crate::wire::WireError) -> DropReason {
+    use crate::wire::WireError;
+    match e {
+        WireError::BadVersion => DropReason::BadVersion,
+        WireError::BadLength
+        | WireError::UnknownType
+        | WireError::BadFragment
+        | WireError::BadPadding => DropReason::BadLength,
+    }
+}
+
+/// The drop reason an exchange error counts as.
+fn exchange_drop(e: crate::exchange::ExchangeError) -> DropReason {
+    use crate::exchange::ExchangeError;
+    match e {
+        ExchangeError::BadAead | ExchangeError::LowOrder => DropReason::BadAead,
+        ExchangeError::UnknownPeer => DropReason::UnknownPeer,
     }
 }

@@ -23,6 +23,13 @@ impl<const N: usize> Secret<N> {
     }
 }
 
+/// All zeros, to be filled in place.
+impl<const N: usize> Default for Secret<N> {
+    fn default() -> Self {
+        Self(Box::new([0; N]))
+    }
+}
+
 impl<const N: usize> Drop for Secret<N> {
     fn drop(&mut self) {
         self.0.zeroize();
@@ -38,3 +45,20 @@ impl<const N: usize> fmt::Debug for Secret<N> {
 /// A WireGuard preshared key: the output of one exchange (`docs/spec/exchange.md`).
 #[derive(Debug)]
 pub struct Psk(pub Secret<32>);
+
+impl Psk {
+    /// A second copy, for the initiator, which installs the same PSK again after a failed
+    /// fallback. The only place a PSK is copied.
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut s = Secret::default();
+        s.expose_mut().copy_from_slice(self.0.expose());
+        Self(s)
+    }
+
+    /// A random PSK nobody else knows, for going dark.
+    pub fn random(rng: &mut dyn crate::Entropy) -> Self {
+        let mut s = Secret::default();
+        rng.fill(s.expose_mut());
+        Self(s)
+    }
+}

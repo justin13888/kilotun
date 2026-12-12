@@ -9,6 +9,8 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
+use crate::keyfiles::{self, HostKeys, PeerKeys};
+
 /// The default config path.
 pub const DEFAULT_PATH: &str = "/etc/kilotun/kilotun.toml";
 
@@ -22,9 +24,19 @@ pub enum Role {
     Responder,
 }
 
+impl std::fmt::Display for Role {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Initiator => "initiator",
+            Self::Responder => "responder",
+        })
+    }
+}
+
 /// How much the daemon logs. Secrets never reach a log at any level.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
+#[repr(u8)]
 pub enum LogLevel {
     /// Only failures that stop something working.
     Error,
@@ -38,7 +50,7 @@ pub enum LogLevel {
 }
 
 /// The config file.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// This host's role.
@@ -68,7 +80,7 @@ pub struct Config {
 }
 
 /// The `[nts]` table.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NtsConfig {
     /// Hostnames, each with an optional `:port` (4460 if none).
@@ -79,7 +91,7 @@ pub struct NtsConfig {
 }
 
 /// One `[[peer]]`.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PeerConfig {
     /// Names it in logs and health.
@@ -151,4 +163,263 @@ pub enum ConfigError {
         /// The file.
         path: PathBuf,
     },
+}
+
+/// One `[[peer]]`, checked, with its keys loaded.
+#[derive(Clone, Debug)]
+pub struct LoadedPeer {
+    /// Its name.
+    pub name: String,
+    /// Its keys.
+    pub keys: PeerKeys,
+    /// R's WireGuard address, on the initiator.
+    pub endpoint: Option<SocketAddr>,
+    /// R's recovery listener, on the initiator.
+    pub recovery: Option<SocketAddr>,
+    /// Its tunnel address.
+    pub tunnel_address: IpAddr,
+    /// Its allowed IPs.
+    pub allowed_ips: Vec<(IpAddr, u8)>,
+}
+
+/// A config that loads: every value checked and every key file read.
+#[derive(Debug)]
+pub struct Loaded {
+    /// The file as written.
+    pub config: Config,
+    /// This host's keys.
+    pub host: HostKeys,
+    /// The peers, in file order.
+    pub peers: Vec<LoadedPeer>,
+}
+
+fn invalid(key: &'static str, reason: impl Into<String>) -> ConfigError {
+    ConfigError::Invalid {
+        key,
+        reason: reason.into(),
+    }
+}
+
+fn parse_prefix(s: &str) -> Result<(IpAddr, u8), ConfigError> {
+    let bad = || invalid("peer.allowed_ips", format!("`{s}` is not address/prefix"));
+    let (addr, len) = s.split_once('/').ok_or_else(bad)?;
+    let addr: IpAddr = addr.parse().map_err(|_| bad())?;
+    let len: u8 = len.parse().map_err(|_| bad())?;
+    let max = if addr.is_ipv4() { 32 } else { 128 };
+    if len > max {
+        return Err(bad());
+    }
+    Ok((addr, len))
+}
+
+/// Whether `(net, len)` contains `ip`.
+fn covers((net, len): (IpAddr, u8), ip: IpAddr) -> bool {
+    match (net, ip) {
+        (IpAddr::V4(n), IpAddr::V4(i)) => {
+            let mask = u32::MAX.checked_shl(32 - u32::from(len)).unwrap_or(0);
+            u32::from(n) & mask == u32::from(i) & mask
+        }
+        (IpAddr::V6(n), IpAddr::V6(i)) => {
+            let mask = u128::MAX.checked_shl(128 - u32::from(len)).unwrap_or(0);
+            u128::from(n) & mask == u128::from(i) & mask
+        }
+        _ => false,
+    }
+}
+
+impl Config {
+    /// Parses and checks a config's text, without touching key files.
+    pub fn parse(text: &str, path: &std::path::Path) -> Result<Self, ConfigError> {
+        let config: Self = toml::from_str(text).map_err(|e| ConfigError::Parse {
+            path: path.to_owned(),
+            message: e.to_string(),
+        })?;
+        config.check()?;
+        Ok(config)
+    }
+
+    fn check(&self) -> Result<(), ConfigError> {
+        if self.interface.is_empty() || self.interface.len() > 15 || self.interface.contains('/') {
+            return Err(invalid(
+                "interface",
+                "must be 1 to 15 characters, without `/`",
+            ));
+        }
+        let responder = self.role == Role::Responder;
+        match (responder, self.listen_port, self.recovery_listen) {
+            (true, None, _) => return Err(invalid("listen_port", "required for the responder")),
+            (true, _, None) => {
+                return Err(invalid("recovery_listen", "required for the responder"));
+            }
+            (false, _, Some(_)) => {
+                return Err(invalid(
+                    "recovery_listen",
+                    "only the responder listens for recovery",
+                ));
+            }
+            _ => {}
+        }
+        if self.nts.quorum == 0 {
+            return Err(invalid("nts.quorum", "must be at least 1"));
+        }
+        if self.nts.servers.len() < self.nts.quorum as usize {
+            return Err(invalid("nts.servers", "fewer servers than `nts.quorum`"));
+        }
+        if self.peers.len() != 1 {
+            return Err(invalid("peer", "exactly one `[[peer]]` is supported"));
+        }
+        for p in &self.peers {
+            match (responder, p.endpoint, p.recovery) {
+                (false, None, _) => {
+                    return Err(invalid("peer.endpoint", "required for the initiator"));
+                }
+                (false, _, None) => {
+                    return Err(invalid("peer.recovery", "required for the initiator"));
+                }
+                (true, Some(_), _) => {
+                    return Err(invalid(
+                        "peer.endpoint",
+                        "the responder learns it from handshakes",
+                    ));
+                }
+                (true, _, Some(_)) => return Err(invalid("peer.recovery", "initiator only")),
+                _ => {}
+            }
+            if let Some(pin) = &p.mceliece_sha256
+                && (pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(invalid("peer.mceliece_sha256", "must be 64 hex digits"));
+            }
+            let ips = p
+                .allowed_ips
+                .iter()
+                .map(|s| parse_prefix(s))
+                .collect::<Result<Vec<_>, _>>()?;
+            if !ips.iter().any(|&net| covers(net, p.tunnel_address)) {
+                return Err(invalid(
+                    "peer.allowed_ips",
+                    "must cover `peer.tunnel_address`",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads, parses and checks the config at `path`, and loads every key file it names.
+    pub fn load(
+        path: &std::path::Path,
+        rng: &mut dyn kilotun_proto::Entropy,
+    ) -> Result<Loaded, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        let config = Self::parse(&text, path)?;
+        let host = keyfiles::load_host(&config.private_keys, rng)?;
+        let peers = config
+            .peers
+            .iter()
+            .map(|p| {
+                let keys = keyfiles::load_peer(&p.public_keys, p.mceliece_sha256.as_deref())?;
+                if keys.peer.id == host.identity.public.id {
+                    return Err(invalid("peer.public_keys", "names this host's own keys"));
+                }
+                Ok(LoadedPeer {
+                    name: p.name.clone(),
+                    keys,
+                    endpoint: p.endpoint,
+                    recovery: p.recovery,
+                    tunnel_address: p.tunnel_address,
+                    allowed_ips: p
+                        .allowed_ips
+                        .iter()
+                        .map(|s| parse_prefix(s))
+                        .collect::<Result<_, _>>()?,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Loaded {
+            config,
+            host,
+            peers,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INITIATOR: &str = r#"
+role = "initiator"
+interface = "wg0"
+private_keys = "/etc/kilotun/private"
+[nts]
+servers = ["a.example", "b.example"]
+[[peer]]
+name = "r"
+public_keys = "/etc/kilotun/peers/r"
+endpoint = "203.0.113.10:51820"
+recovery = "203.0.113.10:51822"
+tunnel_address = "10.0.0.1"
+allowed_ips = ["10.0.0.0/24"]
+"#;
+
+    fn parse(text: &str) -> Result<Config, ConfigError> {
+        Config::parse(text, std::path::Path::new("test.toml"))
+    }
+
+    fn key_of(e: ConfigError) -> &'static str {
+        match e {
+            ConfigError::Invalid { key, .. } => key,
+            other => panic!("{other}"),
+        }
+    }
+
+    #[test]
+    fn a_valid_initiator_config_parses_with_defaults() {
+        let c = parse(INITIATOR).unwrap();
+        assert_eq!(c.role, Role::Initiator);
+        assert_eq!(c.tunnel_port, 51821);
+        assert_eq!(c.nts.quorum, 2);
+        assert_eq!(c.log, LogLevel::Info);
+    }
+
+    #[test]
+    fn unknown_keys_and_role_mismatches_are_refused() {
+        let typo = INITIATOR.replace("interface", "interface_name");
+        assert!(matches!(parse(&typo), Err(ConfigError::Parse { .. })));
+        let listen = format!("recovery_listen = \"0.0.0.0:51822\"\n{INITIATOR}");
+        assert_eq!(key_of(parse(&listen).unwrap_err()), "recovery_listen");
+        let no_endpoint = INITIATOR.replace("endpoint = \"203.0.113.10:51820\"\n", "");
+        assert_eq!(key_of(parse(&no_endpoint).unwrap_err()), "peer.endpoint");
+        let responder = INITIATOR.replace("\"initiator\"", "\"responder\"");
+        assert_eq!(key_of(parse(&responder).unwrap_err()), "listen_port");
+    }
+
+    #[test]
+    fn allowed_ips_must_parse_and_cover_the_tunnel_address() {
+        let outside = INITIATOR.replace("10.0.0.0/24", "10.0.1.0/24");
+        assert_eq!(key_of(parse(&outside).unwrap_err()), "peer.allowed_ips");
+        let bad = INITIATOR.replace("10.0.0.0/24", "10.0.0.0/33");
+        assert_eq!(key_of(parse(&bad).unwrap_err()), "peer.allowed_ips");
+        assert!(covers(
+            (IpAddr::from([0, 0, 0, 0]), 0),
+            IpAddr::from([1, 2, 3, 4])
+        ));
+        assert!(covers(
+            ("fd00::".parse().unwrap(), 8),
+            "fd12::1".parse().unwrap()
+        ));
+        assert!(!covers(
+            ("fd00::".parse().unwrap(), 16),
+            "fd12::1".parse().unwrap()
+        ));
+    }
+
+    #[test]
+    fn quorum_needs_enough_servers() {
+        let q = INITIATOR.replace("[nts]\n", "[nts]\nquorum = 3\n");
+        assert_eq!(key_of(parse(&q).unwrap_err()), "nts.servers");
+    }
 }
