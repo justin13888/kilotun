@@ -10,6 +10,10 @@ cd "$(dirname "$0")/.."
 
 target=$1 tag=$2 out=$3
 : "${RELEASE_RUST:?set RELEASE_RUST to the release toolchain}"
+# The tag names the version the binary reports; a mismatch would mislabel every download.
+version=$(cargo metadata --format-version 1 --no-deps --locked |
+  python3 -I -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "kilotun"))')
+[[ $tag == "v$version" ]] || { echo "tag $tag doesn't match kilotun's version $version" >&2; exit 1; }
 if ! command -v musl-gcc >/dev/null; then
   if [[ -n ${CI:-} ]]; then
     sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools

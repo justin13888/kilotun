@@ -160,7 +160,8 @@ let Responder(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstrin
   let ck9 = mix(ck8, L_IMLKEM, (ct4, mss(mpk_i, r4))) in
   let ct5 = cct(cpk_i, r5) in
   let ck10 = mix(ck9, L_ICM, (ct5, css(cpk_i, r5))) in
-  let biscuit = (n, aead(bk, (pid_i, ck10), sidi)) in
+  (* The biscuit's AEAD nonce is n, as in exchange.md: modelled by binding n with the AD. *)
+  let biscuit = (n, aead(bk, (pid_i, ck10), (n, sidi))) in
   let ck11 = mix(ck10, L_BISCUIT, biscuit) in
   let auth = aead(kdf(ck11, L_RAUTH), empty, empty) in
   out(c, (sidi, xpk_r, ct3, ct4, ct5, biscuit, auth));
@@ -168,7 +169,7 @@ let Responder(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstrin
   (* InitConf to Ack. *)
   in(c, (=sidi, biscuit_in: bitstring, conf: bitstring));
   let (=n, sealed: bitstring) = biscuit_in in
-  let (pid_b: bitstring, ck10_b: bitstring) = aead_open(bk, sealed, sidi) in
+  let (pid_b: bitstring, ck10_b: bitstring) = aead_open(bk, sealed, (n, sidi)) in
   let ck11_b = mix(ck10_b, L_BISCUIT, biscuit_in) in
   let auth_b = aead(kdf(ck11_b, L_RAUTH), empty, empty) in
   let ck12 = mix(ck11_b, L_RAUTH, auth_b) in

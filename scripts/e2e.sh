@@ -2,7 +2,8 @@
 # End-to-end: two kilotun daemons, each in its own network namespace, over kernel WireGuard and a
 # veth pair standing in for the network (README, Verification). Runs rootless: it re-executes
 # itself in a new user, mount and network namespace, so it needs no privileges and leaves nothing
-# behind. Usage: scripts/e2e.sh [scenario ...]; with none, every scenario runs.
+# behind. Usage: scripts/e2e.sh [scenario ...]; with none, every scenario runs. E2E_BIN=PATH tests
+# that binary instead of a fresh build.
 #
 # Stepping the OS clock needs root outside the namespace, so the clock_step scenario runs only
 # with E2E_CLOCK=sudo, which lets a helper here run `sudo date` when the scenario asks. The step
@@ -11,7 +12,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ "${KILOTUN_E2E_INNER:-}" != 1 ]]; then
-  cargo build --release --locked -p kilotun
+  # E2E_BIN tests a given binary, such as a release download, instead of building one.
+  [[ -n ${E2E_BIN:-} ]] || cargo build --release --locked -p kilotun
   clock=()
   if [[ ${E2E_CLOCK:-} == sudo ]]; then
     ctl=$(mktemp -d)
@@ -30,7 +32,7 @@ if [[ "${KILOTUN_E2E_INNER:-}" != 1 ]]; then
   exit "$status"
 fi
 
-BIN=$PWD/target/release/kilotun
+BIN=$(realpath "${E2E_BIN:-target/release/kilotun}")
 WORK=$(mktemp -d)
 # E2E_KEEP=1 keeps the logs and measurements for a look afterwards.
 trap 'kill $(jobs -p) 2>/dev/null || true; wait 2>/dev/null || true
@@ -256,16 +258,21 @@ scenario_recovery_down() {
   ip -n i link set veth-i down
   stop i
   start i
-  wait_for 60 recovery_blocked || fail "health never said recovery is blocked"
-  [[ $(health i 'p["dark"]') == True ]] || fail "not dark while recovery is blocked"
+  # One reading, so dark and the reason come from the same moment.
+  wait_for 60 recovery_blocked ||
+    fail "health never said dark with recovery blocked: $(health i 'p["dark"], p["recovery"]')"
   ! ping_tunnel || fail "traffic without a PSK"
   ip -n i link set veth-i up
   wait_for 120 up || fail "no recovery once the path was back"
   wait_for 10 ping_tunnel || fail "no traffic after recovery"
 }
 
+listening() {
+  [[ -n $(ip netns exec r ss -Hltn src "$1") ]]
+}
+
 recovery_blocked() {
-  [[ $(health i 'p["recovery"]') != None ]]
+  [[ $(health i 'p["dark"] and p["recovery"] is not None') == True ]]
 }
 
 # Hostile recovery path: I's recovery goes through a proxy that replays, reorders, truncates and
@@ -373,8 +380,11 @@ scenario_performance() {
   # half torn down must not make the other link's runs fail as busy.
   ip netns exec r iperf3 -s -B 10.0.0.2 >/dev/null 2>&1 &
   ip netns exec r iperf3 -s -B 10.1.0.2 >/dev/null 2>&1 &
-  wait_for 5 ip netns exec i iperf3 -c 10.0.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
-  wait_for 5 ip netns exec i iperf3 -c 10.1.0.2 -t 1 >/dev/null 2>&1 || fail "iperf3 server"
+  # Listening is checked on r itself: a test run across the impaired link could stall for
+  # seconds in a loss burst, and the measured runs retry for that already.
+  for addr in 10.0.0.2 10.1.0.2; do
+    wait_for 5 listening "$addr:5201" || fail "no iperf3 server on $addr"
+  done
   if [[ $PERF_PHASES == *spec* ]]; then
     perf_compare spec
   fi
@@ -439,19 +449,36 @@ bare_link() {
 }
 
 # perf_compare LABEL: alternating bare and kilotun runs, both directions.
+# perf_compare PHASE: kilotun against bare WireGuard under the current settings. Four one-sided
+# comparisons at two standard errors would fail one run in eleven on noise alone, so a phase
+# that misses is measured again on fresh runs and fails only if those miss too
+# (docs/decisions/0005-epoch-interval.md).
 perf_compare() {
-  local round dir epochs_before recoveries_before
+  local epochs_before recoveries_before
   epochs_before=$(health i 'p["epoch"]')
   recoveries_before=$(health i 'p["recoveries"]')
+  perf_rounds "$1"
+  echo "  $1: $(($(health i 'p["epoch"]') - epochs_before)) epochs," \
+    "$(($(health i 'p["recoveries"]') - recoveries_before)) recoveries"
+  perf_judge "$1" && return
+  echo "  $1: outside the bar; measuring again to confirm"
+  perf_rounds "again-$1"
+  perf_judge "again-$1" || fail "performance bar missed ($1), twice"
+}
+
+perf_rounds() {
+  local round dir
   for ((round = 0; round < PERF_ROUNDS; round++)); do
     for dir in up down; do
       iperf bare "$dir" 10.1.0.2 "$1-$round"
       iperf kilotun "$dir" 10.0.0.2 "$1-$round"
     done
   done
-  echo "  $1: $(($(health i 'p["epoch"]') - epochs_before)) epochs," \
-    "$(($(health i 'p["recoveries"]') - recoveries_before)) recoveries"
-  python3 -I - "$WORK/perf" "$1" <<'PY' || fail "performance bar missed ($1)"
+}
+
+# perf_judge LABEL: whether the runs tagged LABEL keep kilotun within the bar, both ways.
+perf_judge() {
+  python3 -I - "$WORK/perf" "$1" <<'PY'
 import glob, json, statistics, sys
 work, label = sys.argv[1], sys.argv[2]
 ok = True

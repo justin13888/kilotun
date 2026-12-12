@@ -1,6 +1,8 @@
-# Pull requests and pushes to master get the light tier: linters, licences and advisories,
-# vetting, the dependency ledger and commit messages. A manual dispatch and the nightly run get the
-# full tier on top: clippy, tests, docs, MSRV, the formal models, end-to-end tests and fuzzing.
+# Every run gets the light tier: linters, licences and advisories, vetting, the dependency ledger
+# and commit messages. Pull requests, a manual dispatch and the nightly run get the full tier on
+# top: clippy, tests, docs, MSRV, the formal models, end-to-end tests, fuzzing and the systemd
+# unit installed for real. Pushes to master run only the light tier, since the pull request they
+# came from ran the full one.
 # Branch protection requires only `ci-success`, which passes when every job that ran passed.
 
 name: ci
@@ -45,8 +47,9 @@ jobs:
       - id: pick
         env:
           INPUT: ${{ inputs.tier }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [[ "$INPUT" == full ]]; then
+          if [[ "$INPUT" == full || "$EVENT" == pull_request ]]; then
             echo "full=true" >>"$GITHUB_OUTPUT"
           else
             echo "full=false" >>"$GITHUB_OUTPUT"
@@ -95,6 +98,7 @@ jobs:
           - "model"
           - "e2e"
           - "fuzz"
+          - "unit"
     name: full (${{ matrix.task }})
     runs-on: ubuntu-24.04
     steps:
@@ -117,6 +121,12 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             nftables iperf3 wireguard-tools
+      - name: WireGuard tools for unit
+        if: matrix.task == 'unit'
+        run: |
+          sudo modprobe wireguard
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard-tools
       - name: Nightly for fuzz
         if: matrix.task == 'fuzz'
         run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal

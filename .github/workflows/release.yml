@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: An existing tag, such as v0.1.0, to build and attach binaries for
+        description: An existing tag, such as v0.1.0 or v0.1.0-alpha.1, to build and attach binaries for
         required: true
         type: string
 
@@ -107,7 +107,8 @@ jobs:
           RELEASED: ${{ needs.release.outputs.tag }}
         run: |
           tag=${INPUT:-$RELEASED}
-          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $tag"; exit 1; }
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] ||
+            { echo "not a release tag: $tag"; exit 1; }
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
   build:
@@ -176,10 +177,14 @@ jobs:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           cp "$BUNDLE" dist/kilotun.sigstore.json
+          # A version with a pre-release part (v0.1.0-alpha.1) is a GitHub pre-release.
+          prerelease=false
+          [[ $TAG == *-* ]] && prerelease=true
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # The changelog's section for this version, from its heading to the next.
             awk -v v="${TAG#v}" '/^## \[/ { on = index($0, "[" v "]") == 4 } on' CHANGELOG.md >notes.md
+            [[ -s notes.md ]] || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
             gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md
           fi
           gh release upload "$TAG" dist/* --clobber
-          gh release edit "$TAG" --draft=false
+          gh release edit "$TAG" --draft=false --prerelease="$prerelease"

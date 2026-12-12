@@ -1,6 +1,6 @@
 # 0003: Data plane
 
-2026-12-11. Proposed.
+2026-12-12. Accepted: implemented over netlink ([`dataplane`](../../crates/kilotun/src/dataplane/)), and the end-to-end tests run every failure scenario and the performance bar on it ([decision 0005](0005-epoch-interval.md#results)).
 
 ## Question
 
