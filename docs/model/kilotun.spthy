@@ -1,0 +1,331 @@
+theory kilotun
+begin
+
+/*
+ * kilotun v1: the exchange of docs/spec/exchange.md, in Tamarin.
+ *
+ * scripts/model.sh runs it once per scenario in docs/model/scenarios.tsv, each a set of flags
+ * given as -D=FLAG:
+ *   BREAK_MLKEM, BREAK_CM, BREAK_X25519   the attacker recovers any secret key of that family,
+ *                                         static and ephemeral: modelled by publishing each
+ *                                         honest secret key of the family as it is made
+ *   LEAK_I, LEAK_R                        that peer's static secret keys are public from start
+ *   FORWARD                               both peers' static secret keys may become public at
+ *                                         any time (RevealStatic); the properties must hold
+ *                                         for every session that ended before that
+ *
+ * What is abstracted, and why it is sound for these lemmas, is in docs/model/README.md.
+ */
+
+builtins: diffie-hellman, hashing
+
+functions:
+  // ML-KEM-1024: pk(sk); encapsulation of the fresh shared secret ss to pk; decapsulation. The
+  // encapsulator's randomness is ss itself, which nothing else uses.
+  mpk/1, menc/2, mdec/2,
+  // Classic McEliece 6688128, the same shape.
+  cpk/1, cenc/2, cdec/2,
+  // AEAD: opening needs the key and the associated data.
+  aead/3, aead_open/3
+
+equations:
+  mdec(sk, menc(ss, mpk(sk))) = ss,
+  cdec(sk, cenc(ss, cpk(sk))) = ss,
+  aead_open(k, aead(k, m, ad), ad) = m
+
+/*
+ * The chain. exchange.md mixes thirteen inputs one at a time into ck with mix(ck, label, data)
+ * and derives keys with key(ck, label), all random oracles. Only four chain values are ever
+ * used for anything but the next mix: ck4 (keys id), ck10 (sealed in the biscuit), ck11 and
+ * what follows it. Every other intermediate ck is never sent, sealed or keyed, so the attacker
+ * can know one only by computing it from the inputs before it; replacing a run of mixes by one
+ * random oracle over all their inputs (and their labels, here a tag per chain value) gives the
+ * attacker exactly the same knowledge and the honest parties the same equalities. After ck11,
+ * auth, conf, ck12 and ck13 are each a deterministic function of ck11 (the AEAD is
+ * deterministic and the empty plaintext is fixed, and both ends check the tag equals the one
+ * they compute), so the keys derived from ck12 and ck13 are independent random oracles of ck11.
+ *
+ *   CK4  = h(<'ck4', pid_R, sidi, xpk_e, mpk_e, ct1, ss1, ct2, ss2>)
+ *   CK10 = h(<'ck10', CK4, id, xpk_r, dh, ct3, ss3, ct4, ss4, ct5, ss5>)
+ *   CK11 = h(<'ck11', CK10, biscuit>)
+ *   key(ck, label) = h(<label, ck>)
+ */
+
+/* ---- Configuration ---- */
+
+// One honest initiator I and one honest responder R, each with an ML-KEM and a McEliece static
+// key pair, and R's biscuit key bk. R's peer table holds I; I knows R. Peer IDs commit to the
+// static public keys, as in keys.md; they are public, like the keys.
+rule Setup:
+  let mpk_i = mpk(~mi)
+      cpk_i = cpk(~ci)
+      mpk_r = mpk(~mr)
+      cpk_r = cpk(~cr)
+      pid_i = h(<'pid', mpk_i, cpk_i>)
+      pid_r = h(<'pid', mpk_r, cpk_r>)
+  in
+  [ Fr(~mi), Fr(~ci), Fr(~mr), Fr(~cr), Fr(~bk) ]
+--[ Setup(), HonestI(pid_i), HonestR(pid_r) ]->
+  [ !Initiator(~mi, ~ci, pid_i, mpk_r, cpk_r, pid_r)
+  , !Responder(~mr, ~cr, pid_r, ~bk)
+  , !Peer(pid_i, mpk_i, cpk_i)
+  , !Static(~mi, ~ci, ~mr, ~cr)
+  , Out(<mpk_i, cpk_i, mpk_r, cpk_r, pid_i, pid_r>) ]
+
+restriction setup_once:
+  "All #i #j. Setup() @ #i & Setup() @ #j ==> #i = #j"
+
+// Peers R also accepts, run by the attacker: their secret keys are public. Any number of them.
+rule PeerX:
+  [ Fr(~mx), Fr(~cx) ]
+--[ PeerX() ]->
+  [ !Peer(h(<'pid', mpk(~mx), cpk(~cx)>), mpk(~mx), cpk(~cx)), Out(<~mx, ~cx>) ]
+
+/* ---- Scenarios ----
+ * Tamarin's #ifdef works only around whole rules, restrictions and lemmas, so each break is a
+ * rule that publishes keys: those of a broken family as soon as they exist (the static ones
+ * from !Static, the ephemeral ones from the XEph and MEph facts the roles leave behind, which
+ * nothing else reads), and those of a leaked peer from the start. Publishing a key at any time
+ * after it exists is the same power as publishing it as it is made. */
+
+#ifdef BREAK_MLKEM
+rule BreakMlkemStatic:
+  [ !Static(~mi, ~ci, ~mr, ~cr) ] --> [ Out(<~mi, ~mr>) ]
+rule BreakMlkemEphemeral:
+  [ MEph(~me) ] --> [ Out(~me) ]
+#endif
+
+#ifdef BREAK_CM
+rule BreakCmStatic:
+  [ !Static(~mi, ~ci, ~mr, ~cr) ] --> [ Out(<~ci, ~cr>) ]
+#endif
+
+#ifdef BREAK_X25519
+rule BreakX25519Ephemeral:
+  [ XEph(~x) ] --> [ Out(~x) ]
+#endif
+
+#ifdef LEAK_I
+rule LeakI:
+  [ !Static(~mi, ~ci, ~mr, ~cr) ] --> [ Out(<~mi, ~ci>) ]
+#endif
+
+#ifdef LEAK_R
+rule LeakR:
+  [ !Static(~mi, ~ci, ~mr, ~cr) ] --> [ Out(<~mr, ~cr>) ]
+#endif
+
+// Forward secrecy: both peers' static secret keys become public, at any time. Every lemma
+// excludes only sessions that end after the reveal. Without FORWARD the reveal never happens.
+rule RevealStatic:
+  [ !Static(~mi, ~ci, ~mr, ~cr) ]
+--[ RevealStatic() ]->
+  [ Out(<~mi, ~ci, ~mr, ~cr>) ]
+
+#ifdef FORWARD
+#else
+restriction no_reveal:
+  "not (Ex #r. RevealStatic() @ #r)"
+#endif
+
+/* ---- Initiator ---- */
+
+rule I_InitHello:
+  let xpk_e = 'g'^~xe
+      mpk_e = mpk(~me)
+      ct1 = menc(~ss1, mpk_r)
+      ct2 = cenc(~ss2, cpk_r)
+      ck4 = h(<'ck4', pid_r, ~sidi, xpk_e, mpk_e, ct1, ~ss1, ct2, ~ss2>)
+      id = aead(h(<'initiator id', ck4>), pid_i, 'empty')
+  in
+  [ !Initiator(~mi, ~ci, pid_i, mpk_r, cpk_r, pid_r)
+  , Fr(~sidi), Fr(~xe), Fr(~me), Fr(~ss1), Fr(~ss2) ]
+--[ IHello(~sidi), Once('I_InitHello'), Sent(<~sidi, xpk_e, mpk_e, ct1, ct2, id>) ]->
+  [ IWaitHello(~sidi, ~xe, ~me, ck4, id)
+  , Out(<~sidi, xpk_e, mpk_e, ct1, ct2, id>)
+  , XEph(~xe), MEph(~me) ]
+
+// Decapsulation is the function mdec (cdec), as in the code: a ciphertext that isn't an
+// encapsulation to this key gives mdec(sk, ct), a value unrelated to anything else that only the
+// key holder can compute, which is ML-KEM's and McEliece's implicit rejection. Then auth fails.
+rule I_RespHello:
+  let ss3 = mdec(~me, ct3)
+      ss4 = mdec(~mi, ct4)
+      ss5 = cdec(~ci, ct5)
+      ck10 = h(<'ck10', ck4, id, xpk_r, xpk_r^~xe, ct3, ss3, ct4, ss4, ct5, ss5>)
+      ck11 = h(<'ck11', ck10, biscuit>)
+      auth = aead(h(<'responder auth', ck11>), 'empty', 'empty')
+      conf = aead(h(<'initiator confirm', ck11>), 'empty', 'empty')
+      psk = h(<'psk', ck11>)
+  in
+  [ !Initiator(~mi, ~ci, pid_i, mpk_r, cpk_r, pid_r)
+  , IWaitHello(~sidi, ~xe, ~me, ck4, id)
+  , In(<~sidi, xpk_r, ct3, ct4, ct5, biscuit, auth>) ]
+--[ IConf(pid_i, pid_r, psk), ISendBiscuit(biscuit), Got(<~sidi, xpk_r, ct3, ct4, ct5, biscuit, auth>)
+  , Sent(<~sidi, biscuit, conf>) ]->
+  [ IWaitAck(~sidi, pid_i, pid_r, psk, h(<'ack', ck11>))
+  , Out(<~sidi, biscuit, conf>) ]
+
+rule I_Ack:
+  [ IWaitAck(~sidi, pid_i, pid_r, psk, kack)
+  , In(<~sidi, aead(kack, 'empty', 'empty')>) ]
+--[ IInstall(pid_i, pid_r, psk), Got(<~sidi, aead(kack, 'empty', 'empty')>) ]->
+  [ ]
+
+/* ---- Responder ---- */
+
+// R, as two stateless handlers: what InitConf needs is sealed in the biscuit. The biscuit
+// number n is fresh, as R's counter never repeats; its AEAD nonce is n, modelled by binding n
+// in the AD.
+rule R_InitHello:
+  let ss1 = mdec(~mr, ct1)
+      ss2 = cdec(~cr, ct2)
+      ck4 = h(<'ck4', pid_r, sidi, xpk_e, mpk_e, ct1, ss1, ct2, ss2>)
+      id = aead(h(<'initiator id', ck4>), pid_i, 'empty')
+      xpk_r = 'g'^~xr
+      ct3 = menc(~ss3, mpk_e)
+      ct4 = menc(~ss4, mpk_i)
+      ct5 = cenc(~ss5, cpk_i)
+      ck10 = h(<'ck10', ck4, id, xpk_r, xpk_e^~xr, ct3, ~ss3, ct4, ~ss4, ct5, ~ss5>)
+      biscuit = <~n, aead(~bk, <pid_i, ck10>, <~n, sidi>)>
+      ck11 = h(<'ck11', ck10, biscuit>)
+      auth = aead(h(<'responder auth', ck11>), 'empty', 'empty')
+  in
+  [ !Responder(~mr, ~cr, pid_r, ~bk)
+  , In(<sidi, xpk_e, mpk_e, ct1, ct2, id>)
+  , !Peer(pid_i, mpk_i, cpk_i)
+  , Fr(~xr), Fr(~ss3), Fr(~ss4), Fr(~ss5), Fr(~n) ]
+--[ RHello(biscuit), Once('R_InitHello'), Got(<sidi, xpk_e, mpk_e, ct1, ct2, id>)
+  , Sent(<sidi, xpk_r, ct3, ct4, ct5, biscuit, auth>) ]->
+  [ Out(<sidi, xpk_r, ct3, ct4, ct5, biscuit, auth>), XEph(~xr) ]
+
+// A biscuit number is accepted once (restriction below). The code keeps the highest number
+// accepted per peer and also rejects lower ones, which only removes traces.
+rule R_InitConf:
+  let biscuit = <n, aead(~bk, <pid_i, ck10>, <n, sidi>)>
+      ck11 = h(<'ck11', ck10, biscuit>)
+      conf = aead(h(<'initiator confirm', ck11>), 'empty', 'empty')
+      psk = h(<'psk', ck11>)
+  in
+  [ !Responder(~mr, ~cr, pid_r, ~bk)
+  , In(<sidi, biscuit, conf>) ]
+--[ RAccept(n), RInstall(pid_i, pid_r, psk), Once('R_InitConf'), Got(<sidi, biscuit, conf>)
+  , Sent(<sidi, aead(h(<'ack', ck11>), 'empty', 'empty')>) ]->
+  [ Out(<sidi, aead(h(<'ack', ck11>), 'empty', 'empty')>) ]
+
+restriction biscuit_once:
+  "All n #i #j. RAccept(n) @ #i & RAccept(n) @ #j ==> #i = #j"
+
+/* ---- Searching for traces ----
+ * scripts/model.sh adds BOUNDED only to runs that must find a trace: `executable`, and a lemma
+ * the scenario expects to be false. It allows each role step at most once, so each role runs at
+ * most one session. A trace of the bounded model is a trace of the full one, so a trace found
+ * there is a real attack (or a real honest run); a lemma expected true is always proved without
+ * BOUNDED, over unboundedly many sessions. Unbounded, finding the attacks takes hours: Tamarin
+ * looks depth first, and tries every way honest sessions could have made each message before
+ * the attacker making it. */
+#ifdef BOUNDED
+restriction bounded:
+  "All step #i #j. Once(step) @ #i & Once(step) @ #j ==> #i = #j"
+
+// Nor do the expected attacks need a third peer, so the bounded search leaves X out.
+restriction bounded_no_x:
+  "not (Ex #i. PeerX() @ #i)"
+#endif
+
+/* The attack forward secrecy is about is passive: record a session, learn the static keys
+ * later, decrypt. So with FORWARD the bounded search looks only at sessions every message of
+ * which arrives as it was sent (Got and Sent mark each message a role takes in and puts out).
+ * Again a trace found there is a trace of the full model; without this the search spends hours
+ * on the ways an active attacker could have made each message of a session it can't complete. */
+#ifdef BOUNDED&FORWARD
+restriction bounded_passive:
+  "All m #i. Got(m) @ #i ==> Ex #j. Sent(m) @ #j & #j < #i"
+#endif
+
+/* ---- Lemmas ---- */
+
+/* Proof search. By default Tamarin first traces where each received message came from, which
+ * splits on every ciphertext and DH variant before it looks at the secret that settles the
+ * goal. The tactic `chain` (a tactic only orders proof steps, so it can't make a lemma hold that
+ * doesn't, nor find a trace that isn't one) changes that order.
+ *
+ * For proofs it first resolves the configuration facts, each made only by Setup, so both peers'
+ * identities are known, and where a biscuit came from (only R can seal one), which fixes the
+ * session it belongs to; then looks at whether the attacker knows a secret key or a fresh shared
+ * secret, then at whether it knows a chain value, and only then where messages came from.
+ *
+ * For the BOUNDED search for a trace when both KEMs are broken, it also settles the equation splits (DH and decapsulation
+ * variants) and the peer IDs straight after the configuration, and looks for the MACs a step
+ * checks before the shared secrets, so the search reaches an attack's last step without first
+ * enumerating every honest origin of each message. The proof order doesn't find those attacks
+ * within 30 minutes; it finds every other expected attack faster than this order. */
+#ifdef BOUNDED&BREAK_MLKEM&BREAK_CM
+tactic: chain
+presort: s
+prio:
+  regex "!(Initiator|Responder|Static)\("
+prio:
+  regex "splitEqs"
+prio:
+  regex "KU\( h\(<'pid'"
+prio:
+  regex "KU\( aead\(~bk"
+prio:
+  regex "KU\( ~(mi|ci|mr|cr|bk|me|xe|xr)"
+prio:
+  regex "KU\( aead\(h\(<'(ack|initiator confirm|responder auth)'"
+prio:
+  regex "KU\( ~ss"
+prio:
+  regex "KU\( h\(<'(ck4|ck10|ck11|psk|ack|initiator id|responder auth|initiator confirm)'"
+#else
+tactic: chain
+presort: s
+prio:
+  regex "!(Initiator|Responder|Static)\("
+prio:
+  regex "KU\( aead\(~bk"
+prio:
+  regex "KU\( ~(mi|ci|mr|cr|bk|me|xe|xr)"
+prio:
+  regex "KU\( ~ss"
+prio:
+  regex "KU\( h\(<'(ck4|ck10|ck11|psk|ack|initiator id|responder auth|initiator confirm)'"
+#endif
+
+// The honest run completes.
+lemma executable:
+  exists-trace
+  "Ex pid_i pid_r psk #i #j.
+     IInstall(pid_i, pid_r, psk) @ #i & RInstall(pid_i, pid_r, psk) @ #j & #j < #i"
+
+// 1: the PSK I installs stays secret.
+lemma secret_i [heuristic={chain}]:
+  "All pid_i pid_r psk #i #k.
+     IInstall(pid_i, pid_r, psk) @ #i & K(psk) @ #k
+   ==> (Ex #r. RevealStatic() @ #r & #r < #i)"
+
+// 2: the PSK R installs for the honest I stays secret.
+lemma secret_r [heuristic={chain}]:
+  "All pid_i pid_r psk #i #s #k.
+     RInstall(pid_i, pid_r, psk) @ #i & HonestI(pid_i) @ #s & K(psk) @ #k
+   ==> (Ex #r. RevealStatic() @ #r & #r < #i)"
+
+// 3: R installs a PSK for the honest I only if I sent InitConf with the same PSK, and only once
+// per InitConf: authentication of I, agreement on the PSK, no replay.
+lemma auth_i [heuristic={chain}]:
+  "All pid_i pid_r psk #i #s.
+     RInstall(pid_i, pid_r, psk) @ #i & HonestI(pid_i) @ #s
+   ==> ( (Ex #j. IConf(pid_i, pid_r, psk) @ #j & #j < #i)
+         & not (Ex pid_i2 pid_r2 #i2. RInstall(pid_i2, pid_r2, psk) @ #i2 & not (#i2 = #i)) )
+     | (Ex #r. RevealStatic() @ #r & #r < #i)"
+
+// 4: I installs a PSK only if R installed the same one: authentication of R, agreement.
+lemma auth_r [heuristic={chain}]:
+  "All pid_i pid_r psk #i.
+     IInstall(pid_i, pid_r, psk) @ #i
+   ==> (Ex #j. RInstall(pid_i, pid_r, psk) @ #j & #j < #i)
+     | (Ex #r. RevealStatic() @ #r & #r < #i)"
+
+end

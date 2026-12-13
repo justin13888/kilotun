@@ -189,13 +189,13 @@ What a deployer needs to begin; [docs/deploy.md](docs/deploy.md) has the steps.
 
 ## Verification
 
-**Formal model** ([docs/model](docs/model/README.md), run in CI). A ProVerif model of the exchange, with a break switch for each family, so each query must hold with any one family broken, and must fail exactly where the design says it should:
+**Formal model** ([docs/model](docs/model/README.md), run in CI). A Tamarin model of the exchange, with a break switch for each family, so each property must hold with any one family broken, and must fail exactly where the design says it should:
 
 - secrecy of every epoch's PSK, and forward secrecy after both static keys leak;
 - mutual authentication, agreement on the epoch, and resistance to key-compromise impersonation;
 - no PSK from a replayed, reordered or altered message, including over the recovery path.
 
-So far ProVerif finishes the scenarios with no family broken, with X25519 broken, and with both static keys leaked afterwards; those with a KEM family broken or a static key leaked from the start don't yet terminate, and must before v0.1.0 ([open](docs/model/README.md#open)).
+Tamarin proves or refutes each of them in every scenario ([results](docs/model/README.md#results)); a ProVerif model of the same exchange agrees on the four scenarios it can finish.
 
 A TLA+ model of the epoch and recovery state machine, checked by TLC: no session on a PSK nobody exchanged, and after any finite run of faults the tunnel comes back by itself. The models are the audit target: the spec stays only as large as they can cover ([decision 0001](docs/decisions/0001-formal-tools.md)).
 

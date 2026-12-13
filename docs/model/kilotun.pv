@@ -54,7 +54,6 @@ const PROTOCOL, L_RESPONDER, L_IEPHEMERAL, L_RMLKEM, L_RCM, L_IID, L_REPHEMERAL,
 
 (* The peers R knows: peer ID and static public keys. *)
 table peers(bitstring, bitstring, bitstring).
-(* Biscuit numbers R has accepted. *)
 
 (* Probes: each is sent sealed under an installed PSK, so it stays secret iff the PSK does. *)
 free secret_i: bitstring [private].
@@ -66,20 +65,35 @@ event IConf(bitstring, bitstring, bitstring).    (* I sent InitConf: pid_I, pid_
 event IInstall(bitstring, bitstring, bitstring). (* I installed on Ack *)
 event RInstall(bitstring, bitstring, bitstring). (* R installed on InitConf *)
 event RInstallHonest(bitstring, bitstring).     (* ... for the honest initiator: pid_R, psk *)
+event RAccept(bitstring, bitstring).             (* R accepted biscuit number n, once *)
+
+(* R accepts each biscuit number once (responder.rs keeps the last one accepted). Each acceptance
+   carries a fresh name, so two acceptances of one number would need two fresh names equal. *)
+restriction n: bitstring, a1: bitstring, a2: bitstring;
+  event(RAccept(n, a1)) && event(RAccept(n, a2)) ==> a1 = a2.
 
 (* ---- Queries ---- *)
 
 (* 1, 2: an honest pair's PSK, as installed by I and by R, stays secret. *)
+(* scripts/model.sh may run one query at a time, defining QUERY as its number. *)
+#if !defined(QUERY) || QUERY == 1
 query attacker(secret_i).
+#endif
+#if !defined(QUERY) || QUERY == 2
 query attacker(secret_r).
+#endif
 (* 3: R installs a PSK for honest I only if I sent InitConf with the same PSK, once per InitConf:
    authentication of I, agreement on the PSK, and no replay. (For the attacker's own peer X there
    is no honest InitConf to correspond to.) *)
+#if !defined(QUERY) || QUERY == 3
 query pi: bitstring, pr: bitstring, k: bitstring;
   inj-event(RInstallHonest(pr, k)) ==> inj-event(IConf(pi, pr, k)).
+#endif
 (* 4: I installs a PSK only if R installed the same one: authentication of R, and agreement. *)
+#if !defined(QUERY) || QUERY == 4
 query pi: bitstring, pr: bitstring, k: bitstring;
   event(IInstall(pi, pr, k)) ==> event(RInstall(pi, pr, k)).
+#endif
 
 (* ---- Processes ---- *)
 
@@ -127,13 +141,10 @@ let Initiator(skm_i: bitstring, skc_i: bitstring, pid_i: bitstring,
   event IInstall(pid_i, pid_r, psk);
   out(c, aead(psk, secret_i, empty)).
 
-(* R. The code keeps nothing between RespHello and InitConf: what it needs is sealed in the
-   biscuit, and a biscuit counter is accepted once. ProVerif can't treat a table lookup and
-   insertion as one atomic step, so "accepted once" is modelled as the session that minted n
-   being the only one that accepts it: R reads its state back from the biscuit it receives, as
-   the code does, but only a biscuit carrying this session's n. *)
-let Responder(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstring,
-              pid_honest: bitstring) =
+(* R, as two handlers, since the code keeps nothing between RespHello and InitConf: what InitConf
+   needs is sealed in the biscuit. A biscuit number is accepted once, as RAccept's restriction
+   says; the code also rejects numbers below the last accepted, which only removes traces. *)
+let RespHello(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstring) =
   in(c, (sidi: bitstring, xpk_e: bitstring, mpk_e: bitstring, ct1: bitstring, ct2: bitstring,
          id: bitstring));
   let ck1 = mix(hash(PROTOCOL), L_RESPONDER, pid_r) in
@@ -164,20 +175,22 @@ let Responder(skm_r: bitstring, skc_r: bitstring, pid_r: bitstring, bk: bitstrin
   let biscuit = (n, aead(bk, (pid_i, ck10), (n, sidi))) in
   let ck11 = mix(ck10, L_BISCUIT, biscuit) in
   let auth = aead(kdf(ck11, L_RAUTH), empty, empty) in
-  out(c, (sidi, xpk_r, ct3, ct4, ct5, biscuit, auth));
+  out(c, (sidi, xpk_r, ct3, ct4, ct5, biscuit, auth)).
 
-  (* InitConf to Ack. *)
-  in(c, (=sidi, biscuit_in: bitstring, conf: bitstring));
-  let (=n, sealed: bitstring) = biscuit_in in
-  let (pid_b: bitstring, ck10_b: bitstring) = aead_open(bk, sealed, (n, sidi)) in
-  let ck11_b = mix(ck10_b, L_BISCUIT, biscuit_in) in
-  let auth_b = aead(kdf(ck11_b, L_RAUTH), empty, empty) in
-  let ck12 = mix(ck11_b, L_RAUTH, auth_b) in
+let RespConf(pid_r: bitstring, bk: bitstring, pid_honest: bitstring) =
+  in(c, (sidi: bitstring, biscuit: bitstring, conf: bitstring));
+  let (n: bitstring, sealed: bitstring) = biscuit in
+  let (pid_i: bitstring, ck10: bitstring) = aead_open(bk, sealed, (n, sidi)) in
+  let ck11 = mix(ck10, L_BISCUIT, biscuit) in
+  let auth = aead(kdf(ck11, L_RAUTH), empty, empty) in
+  let ck12 = mix(ck11, L_RAUTH, auth) in
   if aead_open(kdf(ck12, L_ICONF), conf, empty) = empty then
   let ck13 = mix(ck12, L_ICONF, conf) in
   let psk = kdf(ck13, L_PSK) in
-  event RInstall(pid_b, pid_r, psk);
-  if pid_b = pid_honest then (
+  new acceptance: bitstring;
+  event RAccept(n, acceptance);
+  event RInstall(pid_i, pid_r, psk);
+  if pid_i = pid_honest then (
     event RInstallHonest(pid_r, psk);
     out(c, (sidi, aead(kdf(ck13, L_ACK), empty, empty)));
     out(c, aead(psk, secret_r, empty))
@@ -211,7 +224,8 @@ process
 #endif
   (
     (! Initiator(skm_i, skc_i, pid_i, mpk(skm_r), cpk(skc_r), pid_r))
-  | (! Responder(skm_r, skc_r, pid_r, bk, pid_i))
+  | (! RespHello(skm_r, skc_r, pid_r, bk))
+  | (! RespConf(pid_r, bk, pid_i))
 #ifdef FORWARD
   | (phase 1; out(c, (skm_i, skc_i, skm_r, skc_r)))
 #endif

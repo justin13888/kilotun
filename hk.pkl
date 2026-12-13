@@ -1,8 +1,8 @@
 amends "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Config.pkl"
 import "package://github.com/jdx/hk/releases/download/v2.16.0/hk@2.16.0#/Builtins.pkl"
 
-// The hooks enforce every check except the heavy ones: tests, the MSRV build and, later, the
-// ProVerif model are CI's (`mise run ci:full`). pre-commit runs the cheap linters over the staged
+// The hooks enforce every check except the heavy ones: tests, the MSRV build and the formal
+// models are CI's (`mise run ci:full`). pre-commit runs the cheap linters over the staged
 // files and fixes what it can; commit-msg checks the convention; pre-push checks every pushed
 // commit's message, licences and advisories (cargo-deny), audits (cargo-vet), the dependency
 // ledger, and builds the docs with warnings denied.
