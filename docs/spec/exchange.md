@@ -1,42 +1,53 @@
 # The exchange
 
-Three messages and an acknowledgement. I starts every exchange; R keeps no state until InitConf authenticates I. Each side computes the same chain, and the PSK comes out of its end. The labels are [`exchange::label`](../../crates/kilotun-proto/src/exchange.rs).
+Three messages and an acknowledgement. I starts every exchange. Both sides compute the same chain over everything exchanged, and the PSK comes out of its end. The labels are [`exchange::label`](../../crates/kilotun-proto/src/exchange.rs).
 
 ```mermaid
 sequenceDiagram
     participant I as Initiator
     participant R as Responder
-    I->>R: InitHello: sidi, ephemeral X25519 and ML-KEM keys,<br/>encapsulations to R's static keys, I's peer ID sealed
-    Note right of R: keeps nothing
-    R->>I: RespHello: ephemeral X25519 key, encapsulations to I's<br/>ephemeral and static keys, biscuit, auth
-    I->>R: InitConf: biscuit, conf
-    Note right of R: installs the PSK
-    R->>I: Ack
-    Note left of I: installs the PSK
+    I->>R: InitHello, 3 datagrams of 1200 bytes
+    R->>I: RespHello, 3 datagrams of 1200 bytes
+    I->>R: InitConf, 1 datagram of 144 bytes
+    Note over R: installs psk
+    R->>I: Ack, 1 datagram of 56 bytes
+    Note over I: installs psk
 ```
 
-What each party knows beforehand: its own static key pairs; the other's static public keys and peer ID ([keys.md](keys.md)).
+R stores nothing about an exchange between RespHello and InitConf. What it needs to finish one, it seals into the biscuit, which I echoes back in InitConf ([below](#the-biscuit)). A flood of InitHellos therefore costs R no memory, and R commits to nothing until InitConf proves I's identity.
+
+Beforehand, each side knows its own static key pairs, and the other's static public keys and peer ID ([keys.md](keys.md)). Every message travels in the envelope of [datagrams.md](datagrams.md), which adds the type, `sidi`, mac1 and mac2. Of the envelope only `sidi` enters the chain. The payload layouts below start after it.
 
 ## InitHello
 
-I picks a random 4-byte session ID `sidi`, and fresh key pairs `(xsk_e, xpk_e)` for X25519 and `(msk_e, mpk_e)` for ML-KEM. Then:
+I to R, type 0x81. I picks a random 4-byte session ID `sidi`, and fresh key pairs `(xsk_e, xpk_e)` for X25519 and `(msk_e, mpk_e)` for ML-KEM. Then:
 
 ```text
 ck = mix(ck0, "responder", pid_R)
 ck = mix(ck, "initiator ephemeral", sidi || xpk_e || mpk_e)
 (ct1, ss1) = MLKEM.Encaps(mpk_R);   ck = mix(ck, "responder mlkem", ct1 || ss1)
 (ct2, ss2) = CM.Encaps(cpk_R);      ck = mix(ck, "responder mceliece", ct2 || ss2)
-id = AEAD.Seal(key(ck, "initiator id"), pid_I, ad = "")       # 48 bytes
+id = AEAD.Seal(key(ck, "initiator id"), pid_I, ad = "")
 ck = mix(ck, "initiator id", id)
 ```
 
-I keeps `sidi`, `xsk_e`, `msk_e` and `ck` as the pending exchange, and sends InitHello carrying `sidi, xpk_e, mpk_e, ct1, ct2, id` ([layout](wire/init-hello.md)).
+```text
+offset  size  field
+0       32    xpk_e     I's ephemeral X25519 public key
+32      1568  mpk_e     I's ephemeral ML-KEM-1024 public key
+1600    1568  ct1       ML-KEM-1024 ciphertext to R's static key
+3168    208   ct2       Classic McEliece ciphertext to R's static key
+3376    48    id        pid_I, sealed
+3424    56    padding   zeros
+```
 
-R repeats the same steps, decapsulating `ct1` and `ct2` with its static secret keys in place of encapsulating, and opens `id`. If `id` doesn't open, or `pid_I` names no configured peer, R drops the message.
+The padding makes InitHello exactly as large as RespHello, so R never sends more than it receives. mac1 is keyed by R's peer ID. I keeps `sidi`, `xsk_e`, `msk_e` and `ck` as the pending exchange.
+
+R drops an InitHello whose padding isn't all zeros. It repeats I's steps, decapsulating `ct1` and `ct2` with its static secret keys in place of encapsulating, and opens `id`. If `id` doesn't open, or `pid_I` names no configured peer, R drops the message.
 
 ## RespHello
 
-R picks a fresh X25519 key pair `(xsk_r, xpk_r)`, looks up I's static public keys by `pid_I`, and continues:
+R to I, type 0x82, with the `sidi` of the InitHello it answers. R picks a fresh X25519 key pair `(xsk_r, xpk_r)`, looks up I's static public keys by `pid_I`, and continues the chain:
 
 ```text
 ck = mix(ck, "responder ephemeral", xpk_r)
@@ -44,48 +55,75 @@ ck = mix(ck, "ephemeral dh", X25519(xsk_r, xpk_e))
 (ct3, ss3) = MLKEM.Encaps(mpk_e);   ck = mix(ck, "ephemeral mlkem", ct3 || ss3)
 (ct4, ss4) = MLKEM.Encaps(mpk_I);   ck = mix(ck, "initiator mlkem", ct4 || ss4)
 (ct5, ss5) = CM.Encaps(cpk_I);      ck = mix(ck, "initiator mceliece", ct5 || ss5)
-biscuit = Biscuit.Seal(pid_I, ck, sidi)                        # 88 bytes
+biscuit = Biscuit.Seal(pid_I, ck, sidi)
 ck = mix(ck, "biscuit", biscuit)
-auth = AEAD.Seal(key(ck, "responder auth"), "", ad = "")      # 16 bytes
+auth = AEAD.Seal(key(ck, "responder auth"), "", ad = "")
 ck = mix(ck, "responder auth", auth)
 ```
 
-R sends RespHello carrying `sidi, xpk_r, ct3, ct4, ct5, biscuit, auth` ([layout](wire/resp-hello.md)), then forgets everything: the ephemeral key, the shared secrets and `ck`. What it needs later travels in the biscuit.
+```text
+offset  size  field
+0       32    xpk_r     R's ephemeral X25519 public key
+32      1568  ct3       ML-KEM-1024 ciphertext to I's ephemeral key
+1600    1568  ct4       ML-KEM-1024 ciphertext to I's static key
+3168    208   ct5       Classic McEliece ciphertext to I's static key
+3376    88    biscuit   R's sealed state
+3464    16    auth      R's authentication tag
+```
 
-I finds the pending exchange by `sidi`, repeats the steps with `X25519(xsk_e, xpk_r)` and its own decapsulations, and checks `auth`. A valid `auth` proves the sender decapsulated `ct1` and `ct2`, so it holds both of R's static secret keys. I then deletes `xsk_e` and `msk_e`. A RespHello whose `auth` fails is dropped and I keeps waiting, so a forged one can't end the exchange.
+mac1 is keyed by I's peer ID; mac2 is all zeros. Once it has sent RespHello, R deletes `xsk_r`, the shared secrets and `ck`.
+
+I finds the pending exchange by `sidi`, repeats R's steps with `X25519(xsk_e, xpk_r)` and its own decapsulations, and checks `auth`. A valid `auth` proves the sender decapsulated `ct1` and `ct2`, so it holds both of R's static secret keys. I then deletes `xsk_e` and `msk_e`. A RespHello whose `auth` fails is dropped and I keeps waiting, so a forged one can't end the exchange.
 
 ## InitConf
 
+I to R, type 0x83:
+
 ```text
-conf = AEAD.Seal(key(ck, "initiator confirm"), "", ad = "")  # 16 bytes
+conf = AEAD.Seal(key(ck, "initiator confirm"), "", ad = "")
 ck = mix(ck, "initiator confirm", conf)
 psk = key(ck, "psk")
 epoch_id = key(ck, "epoch id")[0..8]
 ```
 
-I sends InitConf carrying `sidi, biscuit, conf` ([layout](wire/init-conf.md)) and holds `psk` as unacknowledged ([state-machine.md](state-machine.md)).
+```text
+offset  size  field
+0       88    biscuit   echoed from RespHello, byte for byte
+88      16    conf      I's confirmation tag
+```
 
-R opens the biscuit, which gives `pid_I`, the `ck` it sealed and its number; checks the number against replay ([below](#the-biscuit)); recomputes `ck = mix(ck, "biscuit", biscuit)`, then `auth` (the AEAD is deterministic) and its mix; and checks `conf`. A valid `conf` proves the sender decapsulated `ct4` and `ct5`, so it holds both of I's static secret keys. R then derives `psk` and `epoch_id` as I did, installs `psk` as I's PSK, and sends Ack.
+mac1 is keyed by R's peer ID. I holds `psk` as unacknowledged ([state-machine.md](state-machine.md)).
+
+R opens the biscuit, which gives `pid_I`, the `ck` it sealed and its number, and checks the number against replay ([below](#the-biscuit)). It recomputes `ck = mix(ck, "biscuit", biscuit)`, then `auth`, which is deterministic, and its mix, and checks `conf`. A valid `conf` proves the sender decapsulated `ct4` and `ct5`, so it holds both of I's static secret keys. R then derives `psk` and `epoch_id` as I did, installs `psk` as I's PSK, and sends Ack.
 
 ## Ack
 
+R to I, type 0x84:
+
 ```text
-ack = AEAD.Seal(key(ck, "ack"), "", ad = "")                  # 16 bytes
+ack = AEAD.Seal(key(ck, "ack"), "", ad = "")
 ```
 
-R sends Ack carrying `sidi, ack` ([layout](wire/ack.md)). I checks it with the same key and installs `psk`. Ack carries no secret and changes nothing at R, so R sends it again for every valid copy of the same InitConf.
+```text
+offset  size  field
+0       16    ack       R's acknowledgement tag
+```
+
+mac1 is keyed by I's peer ID; mac2 is all zeros. I checks `ack` with the same key and installs `psk`. Ack carries no secret and changes nothing at R, so R sends it again for every valid copy of the same InitConf.
 
 `epoch_id` names the epoch on both ends without going on the wire. The health socket reports it, so a monitor can see the two ends agree.
 
 ## The biscuit
 
-The biscuit carries R's state from RespHello to InitConf, sealed under a key only R knows, as in Rosenpass.
+The biscuit is R's state from RespHello to InitConf, sealed under a key only R knows, as in Rosenpass:
 
 ```text
 Biscuit.Seal(pid_I, ck, sidi):
     n = next biscuit number (a 64-bit counter; never reused while R runs)
     return LE64(n) || AEAD.Seal(bk, nonce = 0x00000000 || LE64(n), pid_I || ck, ad = sidi)
 ```
+
+It is 88 bytes: the 8-byte number, the sealed 32-byte `pid_I` and 32-byte `ck`, and a 16-byte tag.
 
 - **Key.** `bk` is 32 random bytes, replaced every `BISCUIT_KEY_LIFETIME` ([state-machine.md](state-machine.md#timers)). R keeps the previous key too, and tries both when opening. Both start fresh and random when R starts, so no biscuit outlives a restart.
 - **Nonce.** The counter never repeats while R runs, and a restart brings a new key, so no nonce repeats under one key.

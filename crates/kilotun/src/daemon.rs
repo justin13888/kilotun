@@ -20,7 +20,7 @@ use crate::health::{Health, NtsHealth, PeerHealth};
 use crate::keyfiles::hex;
 use crate::log;
 
-/// The initiator's persistent keepalive (`docs/spec/config.md`).
+/// The initiator's persistent keepalive (`docs/spec/state-machine.md`, Desync and recovery).
 pub const KEEPALIVE: Duration = Duration::from_secs(25);
 /// How often WireGuard's handshake state is read.
 pub const POLL: Duration = Duration::from_secs(1);

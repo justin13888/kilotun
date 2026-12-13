@@ -171,27 +171,7 @@ What a deployer needs to begin; [docs/deploy.md](docs/deploy.md) has the steps.
 
 **Keys.** Each host generates its own static ML-KEM-1024, Classic McEliece and WireGuard X25519 key pairs in RAM, and keeps the private keys readable only by the daemon's user and out of every log. Public keys are exchanged out of band. A McEliece public key is about 1 MB, so each peer's public keys are files the config references, optionally pinned by hash.
 
-**Config.** One file. A sketch; [the spec](docs/spec/config.md) fixes names and formats:
-
-```toml
-role = "initiator"                    # or "responder"
-interface = "wg0"
-private_keys = "/etc/kilotun/private" # owner-only
-health_socket = "/run/kilotun/health.sock"
-
-[nts]
-servers = ["nts.a.example", "nts.b.example", "nts.c.example"] # independent operators
-quorum = 2
-
-[[peer]] # a list, though it accepts one peer for now
-name = "responder"
-public_keys = "/etc/kilotun/peers/responder" # mlkem.pub, mceliece.pub, wireguard.pub
-mceliece_sha256 = "<hex>"             # optional pin
-endpoint = "203.0.113.10:51820"       # initiator only
-recovery = "203.0.113.10:51822"       # initiator only
-tunnel_address = "10.0.0.1"
-allowed_ips = ["10.0.0.1/32"]
-```
+**Config.** One TOML file; [`dist/kilotun.toml`](dist/kilotun.toml) shows and explains every key.
 
 **Host.** Linux. The daemon needs only `CAP_NET_ADMIN`; run it from a systemd unit with sandboxing, a seccomp filter, `LimitCORE=0` and a `LimitMEMLOCK` large enough for its keys. The firewall admits the WireGuard port, and on the responder the recovery listener, only from the peer's addresses where they're known.
 

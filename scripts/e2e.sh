@@ -146,7 +146,7 @@ declare -A PID
 start() {
   local h=$1
   shift
-  # The namespace's memlock limit can't be raised from inside it: see process.md.
+  # The namespace's memlock limit can't be raised from inside it: see docs/hardening.md.
   # Each log line gets the wall-clock time, to line events up with the measurements.
   ip netns exec "$h" "$BIN" run --config "$WORK/$h/kilotun.toml" --allow-unlocked-memory "$@" \
     > >(while IFS= read -r line; do echo "$EPOCHREALTIME $line"; done >>"$WORK/$h.log") 2>&1 &

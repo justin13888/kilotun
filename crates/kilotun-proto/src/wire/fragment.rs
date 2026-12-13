@@ -1,4 +1,4 @@
-//! Putting messages back together from their fragments (`docs/spec/wire/README.md`, Fragments).
+//! Putting messages back together from their fragments (`docs/spec/datagrams.md`, Fragments).
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

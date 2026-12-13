@@ -1,9 +1,9 @@
-//! Datagrams: the envelope, fragments and each message's payload (`docs/spec/wire/`).
+//! Datagrams: the envelope, fragments and each message's payload (`docs/spec/datagrams.md`, `docs/spec/exchange.md`).
 //!
 //! Sending: [`encode`] splits a payload into datagrams and adds each one's header, mac1 and mac2.
 //! Receiving: [`Datagram::parse`] checks a datagram's length and header, [`Datagram::mac1_ok`]
 //! and [`Datagram::mac2_ok`] its MACs, and [`fragment::Reassembler`] puts payloads back
-//! together, in that order (`docs/spec/wire/README.md`, Fragments).
+//! together, in that order (`docs/spec/datagrams.md`, Fragments).
 
 pub mod fragment;
 pub mod messages;
@@ -255,7 +255,7 @@ impl<'a> Datagram<'a> {
     }
 }
 
-/// R to I, in place of a reply (`docs/spec/wire/cookie-reply.md`). Has no mac1 or mac2.
+/// R to I, in place of a reply (`docs/spec/open-port.md`, Cookies). Has no mac1 or mac2.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CookieReply {
     /// The triggering datagram's `sidi`.
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(MessageType::RespHello.fragments(), 3);
         assert_eq!(MessageType::InitConf.fragments(), 1);
         assert_eq!(MessageType::Ack.fragments(), 1);
-        // docs/spec/wire/README.md, Messages: datagram bytes.
+        // docs/spec/datagrams.md, Messages: datagram bytes.
         let key = [0; 32];
         let conf = InitConf {
             biscuit: [0; 88],
