@@ -27,6 +27,24 @@ MISMATCH_LIMIT = 20  # FALLBACK_WAIT is 15 s (docs/spec/state-machine.md)
 # Past the bound, a sample every TICK and a restart's RestartSec of 5 s.
 SLACK = 10
 SCAN_EVERY = 1800
+# The host itself may briefly run out of processes or threads (other users' load); that says
+# nothing about kilotun, so the soak waits it out, up to this long, before failing.
+HOST_WAIT = 600
+
+
+def host_retry(fn):
+    end = time.time() + HOST_WAIT
+    while True:
+        try:
+            return fn()
+        except (BlockingIOError, RuntimeError) as e:
+            # RuntimeError is threading's "can't start new thread"; BlockingIOError is fork's EAGAIN.
+            if isinstance(e, RuntimeError) and "thread" not in str(e):
+                raise
+            if time.time() > end:
+                raise Failed(f"the host couldn't start a process or thread for {HOST_WAIT} s: {e}")
+            print(f"{time.strftime('%H:%M:%S')} host busy: {e}", file=sys.stderr, flush=True)
+            time.sleep(5)
 
 
 class Failed(Exception):
@@ -67,7 +85,8 @@ class Soak:
                 "-o", "ControlPersist=120", "-o", "ServerAliveInterval=5",
                 "root@127.0.0.1", cmd]
         try:
-            p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+            p = host_retry(lambda: subprocess.run(args, capture_output=True, text=True,
+                                                  timeout=timeout))
         except subprocess.TimeoutExpired:
             self.ssh_error[vm] = "timed out"
             if check:
@@ -106,7 +125,7 @@ class Soak:
         got = {}
         threads = [threading.Thread(target=self.probe, args=(vm, got)) for vm in self.vms]
         for th in threads:
-            th.start()
+            host_retry(th.start)
         for th in threads:
             th.join()
         self.ticks += 1
