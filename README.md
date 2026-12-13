@@ -232,6 +232,8 @@ A TLA+ model of the epoch and recovery state machine, checked by TLC: no session
 
 **Performance.** kilotun's tunnel against the bare link: WireGuard with a fixed PSK and no daemon, on the chosen data plane, so the comparison isolates kilotun's cost. The bar: parallel-stream throughput within the bare link's own run-to-run error, under netem delay with jitter, random and bursty loss, and reordering, in both directions, at the specified epoch interval and at a far shorter stress interval. Every run records epochs completed, recoveries and how long each switch took; a run that stalls at a switch fails, even if its average passes.
 
+**Soak.** [scripts/vm-stress.sh](scripts/vm-stress.sh) (`mise run vm-stress`) installs kilotun in two VMs of different distributions and kernels exactly as [deploy.md](docs/deploy.md) says, then for 24 hours kills and reboots either end, steps its clock, cuts, impairs and narrows the link, starves it of memory and blocks recovery, at a 10 s epoch interval. Throughout, no WireGuard peer may be without a PSK, two ends on one epoch must hold one PSK, the tunnel must return within the recovery bound after every fault, no daemon may end unless the schedule ended it, no key material may reach either journal, and neither memory nor open descriptors may grow.
+
 ## Crates
 
 A crate review picks each crate, records its audit or verification, and pins it with cargo-vet and cargo-deny. The criteria, in order:

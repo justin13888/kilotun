@@ -123,6 +123,10 @@ run = [
 description = "Two daemons over kernel WireGuard in rootless network namespaces"
 run = "scripts/e2e.sh"
 
+[tasks.vm-stress]
+description = "Two VMs installed as docs/deploy.md says, under injected faults for VM_DURATION (24h)"
+run = "scripts/vm-stress.sh"
+
 [tasks."deps:check"]
 description = "Every direct dependency has a row in DEPENDENCIES.md"
 run = "scripts/deps-ledger.sh"
