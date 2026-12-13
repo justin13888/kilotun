@@ -119,7 +119,8 @@ class Soak:
                 self.check_one(vm, s)
         self.samples.flush()
         self.check_pair(t)
-        if time.time() - self.last_scan > SCAN_EVERY:
+        # A VM that is rebooting can't be scanned; the scan waits until both answer.
+        if time.time() - self.last_scan > SCAN_EVERY and all(got.get(v) for v in self.vms):
             self.scan_all("periodic")
         elapsed = time.time() - t
         if elapsed < TICK:
