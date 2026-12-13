@@ -10,6 +10,7 @@ authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
+readme = "../../README.md"
 
 [dependencies]
 classic-mceliece-rust = { version = "=3.1.0", default-features = false, features = [

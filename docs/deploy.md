@@ -18,6 +18,8 @@ install -m 0755 "kilotun-$VERSION-$TARGET" /usr/bin/kilotun
 
 The attestation proves the binary was built by this repository's release workflow from the tagged commit ([decision 0004](decisions/0004-releases.md)). The binary is static, so it needs nothing else installed, but the kernel needs the `wireguard` module, in every mainline kernel since 5.6.
 
+From 0.1.0 the crate is on crates.io too: `cargo install --locked kilotun`. `--locked` builds with the dependency versions this release was reviewed and vetted with; without it cargo takes the newest compatible ones. Such a build is yours, not the attested one.
+
 ## 2. The user and the unit (both hosts)
 
 ```sh
