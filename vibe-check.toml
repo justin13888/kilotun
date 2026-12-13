@@ -1,0 +1,26 @@
+# vibe-check configuration: a side-by-side trial of vibe-check v0.2.0-rc.1 that mirrors
+# .github/workflows/ci.yml (the `light` tier and the Rust jobs of the `full` tier). It is not a
+# required check. Every key is documented by `vibe-check schema`.
+version = 1
+
+[rust]
+fmt = true          # hk cargo_fmt
+clippy = true       # mise run clippy
+test = "nextest"    # mise run test: nextest, then doctests
+features = "all"    # every task passes --all-features
+docs = true         # mise run doc, RUSTDOCFLAGS=-D warnings
+deny = true         # mise run deny: bans, licences, sources
+advisories = true   # mise run deny: advisories
+msrv = true         # mise run msrv: cargo hack check --rust-version
+semver = false
+powerset = false
+unused-deps = false
+
+[repo]
+commits = "conventional"           # mise run commits:check
+actions = ["actionlint", "zizmor"] # hk actionlint, zizmor
+shell = ["shellcheck"]             # hk shellcheck; no shfmt in CI
+toml = "taplo"                     # hk taplo_format
+typos = true                       # hk typos
+# The existing CI scans advisories with cargo-deny only; dependable is left off for parity.
+deps = "none"
