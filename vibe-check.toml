@@ -66,7 +66,7 @@ command = ["mise", "run", "commits:check"]
 # outside a pull request.
 [[repo.command]]
 name = "title"
-command = ["bash", "-c", '[[ -z ${PR_TITLE:-} ]] || scripts/commits.sh message "$PR_TITLE"']
+command = ["bash", "-c", '[[ -z ${PR_TITLE:-} ]] || hk run commit-msg <(echo "$PR_TITLE")']
 
 [env]
 pass = ["PR_TITLE"]

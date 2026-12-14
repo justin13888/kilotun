@@ -68,7 +68,7 @@ jobs:
           install_args: hk pkl
       - env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: scripts/commits.sh message "$TITLE"
+        run: hk run commit-msg <(echo "$TITLE")
 
   light:
     runs-on: ubuntu-24.04

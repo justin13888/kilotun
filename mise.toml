@@ -131,9 +131,25 @@ run = "scripts/vm-stress.sh"
 description = "Every direct dependency has a row in DEPENDENCIES.md"
 run = "scripts/deps-ledger.sh"
 
+# Each message goes through the commit-msg hook, merges skipped. `fixup!`, `squash!` and `amend!`
+# pass the hook, for a local `git rebase --autosquash`, but are never pushed, so they fail here.
 [tasks."commits:check"]
-description = "Check every commit on the branch follows the commit convention"
-run = "scripts/commits.sh range"
+description = "Commit messages follow the convention: those in [FROM]..[TO], or all reachable from TO (HEAD)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+range=${2:-HEAD}
+git rev-parse -q --verify "${1:-}^{commit}" >/dev/null && range=$1..$range
+bad=0
+for sha in $(git rev-list --no-merges "$range"); do
+  msg=$(git log -1 --format=%B "$sha")
+  if [[ $msg =~ ^(fixup|squash|amend)!\  ]] || ! hk -q run commit-msg <(echo "$msg"); then
+    git log -1 --format='not pushable: %h %s' "$sha" >&2
+    bad=1
+  fi
+done
+exit "$bad"
+'''
 
 [tasks."ci:light"]
 description = "What every pull request and push to master runs"

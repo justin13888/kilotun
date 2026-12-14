@@ -34,7 +34,7 @@ What runs when:
 | --- | --- |
 | pre-commit | Over the staged files, fixing what it can: rustfmt, clippy, taplo, typos, shellcheck, actionlint, zizmor |
 | commit-msg | The message follows the convention (hk's `check_conventional_commit`) |
-| pre-push | Every pushed commit's message (`scripts/commits.sh`; on a branch's first push, from the root), cargo-deny, cargo-vet, the dependency ledger, docs with warnings denied |
+| pre-push | Every pushed commit's message (`commits:check`; on a branch's first push, from the root), cargo-deny, cargo-vet, the dependency ledger, docs with warnings denied |
 | CI | The light tier always; on pull requests the full tier adds clippy, tests, docs, MSRV, the formal models, end-to-end tests, fuzzing and the systemd unit, which run only here |
 
 ## Changes

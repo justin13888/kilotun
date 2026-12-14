@@ -26,8 +26,7 @@ local linters = new Mapping<String, Step> {
 }
 
 // Conventional Commits with hk's default types. A scope is optional; when given it must be one of
-// these. scripts/commits.sh reads this list from here for the pre-push step, `mise run
-// commits:check` and the CI title check.
+// these. `mise run commits:check` and the CI title check run this hook, so they use it too.
 local scopes = List(
     // Crates
     "kilotun",
@@ -51,7 +50,7 @@ local scopes = List(
 // default branch may not exist locally; then every commit from the root is checked.
 local pushed = new Mapping<String, Step> {
     ["commits"] {
-        check = #"scripts/commits.sh range "${HK_FROM_REF:-}" "${HK_TO_REF:-HEAD}""#
+        check = #"mise run commits:check "${HK_FROM_REF:-}" "${HK_TO_REF:-HEAD}""#
     }
     ["deny"] {
         check = "mise run deny"
