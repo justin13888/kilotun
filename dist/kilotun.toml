@@ -1,0 +1,64 @@
+# kilotun's config: /etc/kilotun/kilotun.toml, readable by the kilotun user.
+#
+# Every key is shown, with its default where it has one. This is an initiator's file; the lines
+# marked "responder" show what a responder sets instead. `kilotun check-config` loads the file and
+# every key file it names, and says what is wrong. Unknown keys are an error, so a typo can't
+# silently fall back to a default. `systemctl reload kilotun` (SIGHUP) rereads it; a file that no
+# longer loads is refused and the running config kept. Timers aren't configurable: they are part
+# of the protocol (docs/spec/state-machine.md). Each key is also documented on `Config` in
+# crates/kilotun/src/config.rs, which this file deserializes into.
+
+# "initiator" starts every exchange; "responder" answers, and is the only end that listens on the
+# recovery path.
+role = "initiator"
+# role = "responder"
+
+# The WireGuard interface. kilotun creates it if it is missing, sets its private key and listen
+# port, manages its one peer, and brings it up. Its IP address and routes belong to the OS: see
+# docs/deploy.md, step 4. 1 to 15 characters, no "/".
+interface = "wg0"
+
+# The directory `kilotun keygen` wrote.
+private_keys = "/etc/kilotun/private"
+
+# WireGuard's UDP port. Required for the responder; on the initiator, optional.
+# listen_port = 51820
+
+# Responder only, and required there: the recovery listener, on an address the initiator can
+# reach without the tunnel. An initiator refuses it.
+# recovery_listen = "203.0.113.10:51822"
+
+# The UDP port of in-tunnel exchanges, on the responder's tunnel address.
+# tunnel_port = 51821
+
+# The health socket (docs/spec/health.md).
+# health_socket = "/run/kilotun/health.sock"
+
+# How much to log: "error", "warn", "info" or "debug". Secrets never reach a log at any level.
+# log = "info"
+
+[nts]
+# NTS servers (docs/spec/time.md), each a hostname with an optional ":port" (4460 if none). At
+# least `quorum` of them, preferably run by independent operators.
+servers = ["time.cloudflare.com", "nts.netnod.se", "ptbtime1.ptb.de"]
+# How many servers must agree for the daemon to have a view of time; at least 1.
+# quorum = 2
+
+# The peer: exactly one.
+[[peer]]
+# Names it in logs and health.
+name = "responder"
+# The directory holding its mlkem.pub, mceliece.pub and wireguard.pub.
+public_keys = "/etc/kilotun/peers/responder"
+# The SHA-256 of its mceliece.pub in hex, as `kilotun pubkey` printed on the peer. Optional, but
+# it is what makes a copied mceliece.pub trustworthy: read it over a channel you trust.
+mceliece_sha256 = "054dbf1afb46ddb6796b5ce4f8d93863133684f69b91c0b47e5154945812efa8"
+# Initiator only, and required there: the responder's WireGuard address. A responder learns its
+# peer's from handshakes, and refuses this key.
+endpoint = "203.0.113.10:51820"
+# Initiator only, and required there: the responder's recovery listener.
+recovery = "203.0.113.10:51822"
+# The peer's address inside the tunnel, where in-tunnel exchanges go.
+tunnel_address = "10.0.0.1"
+# WireGuard's AllowedIPs for the peer, as address/prefix. Must cover `tunnel_address`.
+allowed_ips = ["10.0.0.1/32"]

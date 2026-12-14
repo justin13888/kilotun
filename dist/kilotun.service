@@ -1,4 +1,4 @@
-# kilotun's systemd unit (docs/spec/process.md). Create the user first:
+# kilotun's systemd unit (docs/hardening.md). Create the user first:
 #   useradd --system --no-create-home --shell /usr/sbin/nologin kilotun
 [Unit]
 Description=kilotun: post-quantum PSK rotation for WireGuard

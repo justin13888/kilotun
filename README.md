@@ -171,27 +171,7 @@ What a deployer needs to begin; [docs/deploy.md](docs/deploy.md) has the steps.
 
 **Keys.** Each host generates its own static ML-KEM-1024, Classic McEliece and WireGuard X25519 key pairs in RAM, and keeps the private keys readable only by the daemon's user and out of every log. Public keys are exchanged out of band. A McEliece public key is about 1 MB, so each peer's public keys are files the config references, optionally pinned by hash.
 
-**Config.** One file. A sketch; [the spec](docs/spec/config.md) fixes names and formats:
-
-```toml
-role = "initiator"                    # or "responder"
-interface = "wg0"
-private_keys = "/etc/kilotun/private" # owner-only
-health_socket = "/run/kilotun/health.sock"
-
-[nts]
-servers = ["nts.a.example", "nts.b.example", "nts.c.example"] # independent operators
-quorum = 2
-
-[[peer]] # a list, though it accepts one peer for now
-name = "responder"
-public_keys = "/etc/kilotun/peers/responder" # mlkem.pub, mceliece.pub, wireguard.pub
-mceliece_sha256 = "<hex>"             # optional pin
-endpoint = "203.0.113.10:51820"       # initiator only
-recovery = "203.0.113.10:51822"       # initiator only
-tunnel_address = "10.0.0.1"
-allowed_ips = ["10.0.0.1/32"]
-```
+**Config.** One TOML file; [`dist/kilotun.toml`](dist/kilotun.toml) shows and explains every key.
 
 **Host.** Linux. The daemon needs only `CAP_NET_ADMIN`; run it from a systemd unit with sandboxing, a seccomp filter, `LimitCORE=0` and a `LimitMEMLOCK` large enough for its keys. The firewall admits the WireGuard port, and on the responder the recovery listener, only from the peer's addresses where they're known.
 
@@ -209,13 +189,13 @@ allowed_ips = ["10.0.0.1/32"]
 
 ## Verification
 
-**Formal model** ([docs/model](docs/model/README.md), run in CI). A ProVerif model of the exchange, with a break switch for each family, so each query must hold with any one family broken, and must fail exactly where the design says it should:
+**Formal model** ([docs/model](docs/model/README.md), run in CI). A Tamarin model of the exchange, with a break switch for each family, so each property must hold with any one family broken, and must fail exactly where the design says it should:
 
 - secrecy of every epoch's PSK, and forward secrecy after both static keys leak;
 - mutual authentication, agreement on the epoch, and resistance to key-compromise impersonation;
 - no PSK from a replayed, reordered or altered message, including over the recovery path.
 
-So far ProVerif finishes the scenarios with no family broken, with X25519 broken, and with both static keys leaked afterwards; those with a KEM family broken or a static key leaked from the start don't yet terminate, and must before v0.1.0 ([open](docs/model/README.md#open)).
+Tamarin proves or refutes each of them in every scenario ([results](docs/model/README.md#results)); a ProVerif model of the same exchange agrees on the four scenarios it can finish.
 
 A TLA+ model of the epoch and recovery state machine, checked by TLC: no session on a PSK nobody exchanged, and after any finite run of faults the tunnel comes back by itself. The models are the audit target: the spec stays only as large as they can cover ([decision 0001](docs/decisions/0001-formal-tools.md)).
 
@@ -231,6 +211,8 @@ A TLA+ model of the epoch and recovery state machine, checked by TLC: no session
 - **A peer's static key revoked:** its next exchange is refused, its current PSK dropped, and no traffic flows from it within one epoch.
 
 **Performance.** kilotun's tunnel against the bare link: WireGuard with a fixed PSK and no daemon, on the chosen data plane, so the comparison isolates kilotun's cost. The bar: parallel-stream throughput within the bare link's own run-to-run error, under netem delay with jitter, random and bursty loss, and reordering, in both directions, at the specified epoch interval and at a far shorter stress interval. Every run records epochs completed, recoveries and how long each switch took; a run that stalls at a switch fails, even if its average passes.
+
+**Soak.** [scripts/vm-stress.sh](scripts/vm-stress.sh) (`mise run vm-stress`) installs kilotun in two VMs of different distributions and kernels exactly as [deploy.md](docs/deploy.md) says, then for 24 hours kills and reboots either end, steps its clock, cuts, impairs and narrows the link, starves it of memory and blocks recovery, at a 10 s epoch interval. Throughout, no WireGuard peer may be without a PSK, two ends on one epoch must hold one PSK, the tunnel must return within the recovery bound after every fault, no daemon may end unless the schedule ended it, no key material may reach either journal, and neither memory nor open descriptors may grow. The 24-hour run of v0.1.0-alpha.2 (2026-12-13, seed 24, responder on Debian 13 with kernel 6.12, initiator on Ubuntu 24.04 with kernel 6.8, under KVM on Fedora 45) passed: 317 faults, 35 of each kind; the tunnel came back within 56 s of every one (a kill's worst), 22 s of a link cut, 44 s of a reboot, against the 210 s bound; 6,880 epochs; no key material in 133 scans of both journals; memory grew under 26 KiB an hour and descriptors not at all.
 
 ## Crates
 

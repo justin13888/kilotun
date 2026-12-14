@@ -92,7 +92,7 @@ run = [
 ]
 
 [tasks.model]
-description = "Run the formal models: ProVerif scenarios and TLC, each result checked"
+description = "Run the formal models: Tamarin and ProVerif scenarios and TLC, each result checked"
 run = "scripts/model.sh"
 
 [tasks."bench:dataplane"]
@@ -122,6 +122,10 @@ run = [
 [tasks.e2e]
 description = "Two daemons over kernel WireGuard in rootless network namespaces"
 run = "scripts/e2e.sh"
+
+[tasks.vm-stress]
+description = "Two VMs installed as docs/deploy.md says, under injected faults for VM_DURATION (24h)"
+run = "scripts/vm-stress.sh"
 
 [tasks."deps:check"]
 description = "Every direct dependency has a row in DEPENDENCIES.md"

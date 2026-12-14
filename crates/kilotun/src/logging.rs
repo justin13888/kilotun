@@ -1,4 +1,5 @@
-//! Structured log lines on stderr, for the journal (`docs/spec/process.md`, Logs).
+//! Structured log lines on stderr, for the journal. No line carries a secret or packet contents;
+//! drop logs are rate-limited (`docs/spec/open-port.md`, Logging).
 //!
 //! Every line is `level=<level> <message>`, the message being `event key=value ...`. Callers pass
 //! names, counts and public IDs only: no secret, PSK, chaining key or packet contents.

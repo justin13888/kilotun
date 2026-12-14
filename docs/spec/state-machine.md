@@ -69,7 +69,7 @@ R installs before it sends Ack, and I only after it receives one, so I is never 
 - **R ahead of I.** The Ack, or every InitConf retransmission, was lost: R installed `unacked`, I didn't.
 - **R dark.** R restarted and holds a random PSK.
 
-The initiator watches WireGuard's last handshake for its peer. With persistent keepalive, a session that is up has a handshake at least every `REKEY_AFTER_TIME` plus a few retries, so a handshake older than `DESYNC_AFTER` means handshakes are failing. Then:
+The initiator sets WireGuard's persistent keepalive for its peer to 25 s, and watches WireGuard's last handshake for it. With that keepalive, a session that is up has a handshake at least every `REKEY_AFTER_TIME` plus a few retries, so a handshake older than `DESYNC_AFTER` means handshakes are failing. Then:
 
 1. If it holds `unacked`, it installs `unacked` in place of `current` and waits `FALLBACK_WAIT`. A handshake in that time means R was ahead; `unacked` becomes `current`.
 2. Otherwise, or if that fails, it reinstalls `current`, so a late handshake still has a chance, and starts an exchange on the recovery path.

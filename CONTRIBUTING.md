@@ -23,6 +23,7 @@ Every check is a `mise run <task>`; hooks and CI run the same tasks.
 | `msrv` | Build on the oldest supported Rust (`rust-version` in Cargo.toml) |
 | `e2e` | Two daemons over kernel WireGuard in rootless network namespaces, through the README's failure scenarios ([scripts/e2e.sh](scripts/e2e.sh)); needs `unshare`, `ip`, `nft` and the `wireguard` module |
 | `fuzz` | Each target in [fuzz/](fuzz/) for `FUZZ_SECONDS`, on a nightly toolchain |
+| `vm-stress` | Two VMs of different distributions and kernels, installed as [docs/deploy.md](docs/deploy.md) says, under injected faults for `VM_DURATION` (24 h) while invariants are checked ([scripts/vm-stress.sh](scripts/vm-stress.sh)); needs `/dev/kvm`, QEMU and `xorriso`. Nightly runs 30 minutes of it |
 | `unit` | [dist/kilotun.service](dist/kilotun.service) installed and started for real, checking the daemon's capabilities, seccomp, locked memory and health ([scripts/unit-test.sh](scripts/unit-test.sh)); needs sudo, so only on a disposable machine |
 | `commits:check` | Every commit on the branch follows the convention |
 | `ci:light`, `ci:full` | What pull requests and pushes to master run; what a manual dispatch and nightly add |
