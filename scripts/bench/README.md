@@ -1,0 +1,1 @@
+The benchmarks behind decisions [0002](../../docs/decisions/0002-crates.md) (`primitives/`, the crypto crates) and [0003](../../docs/decisions/0003-data-plane.md) (`dataplane.sh`, the WireGuard implementations).
