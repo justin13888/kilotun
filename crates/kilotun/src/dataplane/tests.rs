@@ -10,8 +10,9 @@ use kilotun_proto::{Psk, Secret};
 
 use super::netlink::{End, Msg, NLMSG_DONE, NLMSG_ERROR, attrs, dispatch};
 use super::wireguard::{
-    self, PeerOp, PeerScan, WGDEVICE_A_IFNAME, WGDEVICE_A_PEERS, WGPEER_A_ALLOWEDIPS,
-    WGPEER_A_FLAGS, WGPEER_A_LAST_HANDSHAKE_TIME, WGPEER_A_PRESHARED_KEY, WGPEER_A_PUBLIC_KEY,
+    self, OwnerScan, PeerOp, PeerScan, WGDEVICE_A_IFNAME, WGDEVICE_A_PEERS, WGDEVICE_A_PUBLIC_KEY,
+    WGPEER_A_ALLOWEDIPS, WGPEER_A_FLAGS, WGPEER_A_LAST_HANDSHAKE_TIME, WGPEER_A_PRESHARED_KEY,
+    WGPEER_A_PUBLIC_KEY,
 };
 use super::{Error, HandshakeStamp, PeerSettings, WgPeer};
 
@@ -407,6 +408,44 @@ fn missing_peer() {
         scan(WgPeer([1; 32]), 1, &datagrams),
         Err(Error::PeerNotFound)
     ));
+}
+
+/// A one-message dump of a device with these attributes, read by an [`OwnerScan`].
+fn owner(public_key: Option<&[u8]>, peers: usize) -> Result<OwnerScan, Error> {
+    let mut m = Msg::new(1024, FAMILY, MULTI, 1);
+    m.genl(0, 1);
+    m.attr_str(WGDEVICE_A_IFNAME, "wg0");
+    if let Some(key) = public_key {
+        m.attr(3, &[0x99; 32]); // WGDEVICE_A_PRIVATE_KEY
+        m.attr(WGDEVICE_A_PUBLIC_KEY, key);
+    }
+    let n = m.nest_begin(WGDEVICE_A_PEERS);
+    for _ in 0..peers {
+        let p = m.nest_begin(0);
+        m.attr(WGPEER_A_PUBLIC_KEY, &[0xee; 32]);
+        m.nest_end(p);
+    }
+    m.nest_end(n);
+    let mut scan = OwnerScan::default();
+    scan.message(&m.finish()[16..])?;
+    Ok(scan)
+}
+
+#[test]
+fn only_our_own_or_an_untouched_interface_is_free() {
+    let (ours, other) = ([0xaa; 32], [0xbb; 32]);
+    for (key, peers, free) in [
+        (None, 0, true),
+        (None, 1, false),
+        (Some(&ours), 0, true),
+        (Some(&ours), 2, true),
+        (Some(&other), 0, false),
+        (Some(&other), 1, false),
+    ] {
+        let scan = owner(key.map(|k| &k[..]), peers).unwrap();
+        assert_eq!(scan.free_for(&ours), free, "{key:?} with {peers} peers");
+    }
+    assert!(matches!(owner(Some(&[1; 31]), 0), Err(Error::Malformed(_))));
 }
 
 #[test]

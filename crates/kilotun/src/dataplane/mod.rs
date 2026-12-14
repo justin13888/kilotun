@@ -65,7 +65,8 @@ pub trait DataPlane {
     type Error: std::error::Error + Send + Sync + 'static;
 
     /// Creates the interface if it doesn't exist, sets its private key and listen port, and
-    /// removes every peer: the daemon owns them.
+    /// removes every peer: the daemon owns them. Refuses an existing interface that something
+    /// else configured, and leaves it as it was.
     fn open(
         &mut self,
         private_key: &kilotun_proto::Secret<32>,
@@ -115,6 +116,13 @@ pub enum Error {
     /// Not a name Linux accepts for an interface.
     #[error("invalid interface name {0:?}")]
     InvalidInterfaceName(String),
+    /// The interface exists with another key, or with peers and no key.
+    #[error(
+        "{0} is a WireGuard interface something else configured, and taking it over would end its \
+         tunnel: set another `interface`, or, if it is left from this host's old kilotun keys, \
+         remove it with `ip link delete {0}`"
+    )]
+    InterfaceInUse(String),
     /// Peer settings WireGuard can't take.
     #[error("invalid peer settings: {0}")]
     InvalidSettings(&'static str),

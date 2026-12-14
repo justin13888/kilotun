@@ -166,6 +166,25 @@ scenario_up() {
   [[ $(health i 'd["nts"]["quorum"]') == False ]] || fail "NTS quorum without NTS"
 }
 
+# An interface something else configured: the daemon refuses to start on it, and leaves its key
+# and its peer as they were.
+scenario_foreign_interface() {
+  local before status=0
+  ip -n i link add theirs type wireguard
+  ip netns exec i wg set theirs private-key <(wg genkey) listen-port 51901 \
+    peer "$(wg genkey | wg pubkey)" allowed-ips 10.8.0.2/32
+  before=$(ip netns exec i wg show theirs dump)
+  sed 's/^interface = .*/interface = "theirs"/' "$WORK/i/kilotun.toml" >"$WORK/i/foreign.toml"
+  timeout 20 ip netns exec i "$BIN" run --config "$WORK/i/foreign.toml" --allow-unlocked-memory \
+    >"$WORK/foreign.log" 2>&1 || status=$?
+  [[ $status == 1 ]] || fail "exit $status on someone else's interface: $(cat "$WORK/foreign.log")"
+  grep -q 'theirs is a WireGuard interface something else configured' "$WORK/foreign.log" ||
+    fail "no reason given: $(cat "$WORK/foreign.log")"
+  [[ $(ip netns exec i wg show theirs dump) == "$before" ]] || fail "it changed the interface"
+  ip -n i link delete theirs
+  up || fail "the running tunnel went down"
+}
+
 scenario_initiator_restart() {
   local before
   before=$(health i 'p["epoch_id"]')
@@ -535,7 +554,7 @@ setup
 start r
 start i
 scenarios=("$@")
-[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(up flood lost_ack hostile_recovery initiator_restart responder_restart recovery_down clock_step performance revocation)
+[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(up foreign_interface flood lost_ack hostile_recovery initiator_restart responder_restart recovery_down clock_step performance revocation)
 for s in "${scenarios[@]}"; do
   echo "--- $s"
   started=$SECONDS

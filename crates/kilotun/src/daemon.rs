@@ -514,9 +514,13 @@ pub async fn run(
 ) -> Result<(), DaemonError> {
     let mut rng = crate::entropy::OsEntropy;
     let mut loaded = crate::config::Config::load(path, &mut rng)?;
+    // The interface the last `serve` configured: a reload may change the host's keys on it.
+    let mut ours: Option<String> = None;
     loop {
         crate::logging::set_level(loaded.config.log);
-        match serve(loaded, path, &mut rng, epoch_interval).await? {
+        let interface = loaded.config.interface.clone();
+        let already_ours = ours.replace(interface.clone()) == Some(interface);
+        match serve(loaded, path, &mut rng, epoch_interval, already_ours).await? {
             Exit::Stop => return Ok(()),
             Exit::Reload(next) => loaded = *next,
         }
@@ -532,6 +536,7 @@ async fn serve(
     path: &std::path::Path,
     rng: &mut crate::entropy::OsEntropy,
     epoch_interval: Option<Duration>,
+    already_ours: bool,
 ) -> Result<Exit, DaemonError> {
     use tokio::io::AsyncWriteExt as _;
     use tokio::signal::unix::{SignalKind, signal};
@@ -554,7 +559,8 @@ async fn serve(
     let fingerprint = Fingerprint::of(&loaded);
 
     let dataplane = crate::dataplane::KernelWireGuard::new(&config.interface)
-        .map_err(|e| DaemonError::DataPlane(e.to_string()))?;
+        .map_err(|e| DaemonError::DataPlane(e.to_string()))?
+        .already_ours(already_ours);
     let now = Instant::now();
     let (mut core, mut pending) = Core::start(loaded, dataplane, now, rng, epoch_interval)
         .map_err(|e| DaemonError::DataPlane(e.to_string()))?;
