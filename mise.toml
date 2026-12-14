@@ -92,7 +92,7 @@ run = [
 ]
 
 [tasks.model]
-description = "Run the formal models: ProVerif scenarios and TLC, each result checked"
+description = "Run the formal models: Tamarin and ProVerif scenarios and TLC, each result checked"
 run = "scripts/model.sh"
 
 [tasks."bench:dataplane"]
