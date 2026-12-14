@@ -4,7 +4,7 @@ kilotun is WireGuard whose preshared key (PSK) a small Rust daemon replaces on a
 
 It's for a link between two hosts that must stay private against someone who records traffic today and breaks one family of cryptography later, while trusting nothing in between: not the network, not an overlay's coordination server, not the clock. One daemon per host, one config file, no coordination server.
 
-> **Status: alpha.** Built, tested and formally modelled, but not yet independently reviewed, so not for production traffic ([Decisions](#decisions)). [Releases](https://github.com/justin13888/kilotun/releases) are pre-releases until 0.1.0. This README is the design and its reasons; [docs/spec](docs/spec/README.md) is the normative protocol, [docs/model](docs/model/README.md) its formal model, and [docs/decisions](docs/decisions/README.md) what was settled by measurement.
+> **Status: alpha.** Built, tested and formally modelled, but not independently reviewed, and not for production traffic: every 0.x [release](https://github.com/justin13888/kilotun/releases) is alpha quality ([Decisions](#decisions)). This README is the design and its reasons; [docs/spec](docs/spec/README.md) is the normative protocol, [docs/model](docs/model/README.md) its formal model, and [docs/decisions](docs/decisions/README.md) what was settled by measurement.
 
 ## Why
 
@@ -158,7 +158,7 @@ The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers 
 - **Process.** No root: only `CAP_NET_ADMIN`, to set the PSK. A systemd sandbox and a seccomp filter limit what a bug can reach. Secrets sit in locked memory, so they never reach swap, and core dumps are off, so a crash writes none to disk.
 - **Static keys.** Revoking a peer is removing its static public keys from the config: its next exchange is refused and its current PSK dropped.
 - **Flows inside** keep their own authentication; kilotun adds a layer under them, it doesn't replace theirs.
-- **Supply chain.** Audited crates only ([Crates](#crates)), pinned by cargo-vet and cargo-deny; signed, reproducible release binaries; an independent review before it carries production traffic ([Decisions](#decisions)).
+- **Supply chain.** Audited crates only ([Crates](#crates)), pinned by cargo-vet and cargo-deny; signed, reproducible release binaries. No independent review: the maintainer's audit is the only one ([Decisions](#decisions)).
 
 ## Deployment
 
@@ -238,7 +238,8 @@ The review is [decision 0002](docs/decisions/0002-crates.md): libcrux for ML-KEM
 - **Peers** (2026-12-10). Exactly two per tunnel, one initiator and one responder; the spec and the model cover two. The design keeps headroom for many-to-many later, a full overlay: per-peer state keyed by a peer ID, the config a list of peers even while it accepts one, and no message format that assumes a single peer. Two is what's needed now and what a model can cover; the headroom avoids a format break later.
 - **Oversized messages** (2026-12-10). kilotun's own fragments: datagrams of at most 1200 bytes, each with its own MAC, and a bounded reassembly buffer per peer. Never IP fragmentation, which hostile paths drop and floods abuse.
 - **Recovery on its own port** (2026-12-11, superseding 2026-12-10's recovery on the WireGuard port). Kernel WireGuard was chosen ([decision 0003](docs/decisions/0003-data-plane.md)), and its port can't answer kilotun's messages, so the responder opens a second UDP port, with the same defences.
-- **External review** (2026-12-10). An independent review of the spec, the formal model and the code is required before kilotun carries production traffic; the maintainer arranges who and when then. Its author can't be the only check on a key exchange.
+- **Review** (2026-12-14, superseding 2026-12-10's requirement of an independent review). The maintainer alone audits the spec, the formal model and the code, and files findings as issues; nobody independent is available. That is weaker than an outside review, because an author misses their own mistakes, so the status says so. Independent reviews are welcome ([SECURITY.md](SECURITY.md)).
+- **Versions** (2026-12-14). 0.1.0 and later 0.x releases go to crates.io and stay alpha quality, not for production, until the maintainer finds kilotun ready for it.
 - **Classic McEliece implementation** (2026-12-11). classic-mceliece-rust: no audited implementation exists, and the only other candidate is unmaintained ([decision 0002](docs/decisions/0002-crates.md)).
 - **Epoch interval** (2026-12-12). WireGuard's two-minute rekey, confirmed by the [performance](#verification) runs: switches cost no measurable throughput, and recovery stays inside its bound ([decision 0005](docs/decisions/0005-epoch-interval.md)).
 - **Releases** (2026-12-12). release-plz release PRs; static musl binaries built twice in one pinned image, so anyone can rebuild them byte for byte, with `SHA256SUMS` and a Sigstore build attestation; crates.io from 0.1.0 ([decision 0004](docs/decisions/0004-releases.md), [deploy.md](docs/deploy.md)).
