@@ -5,9 +5,10 @@
 # binaries: each target twice on separate runners, which must match byte for byte, then
 # SHA256SUMS and a build provenance attestation are attached to the GitHub release.
 #
-# Publishing from CI is off until the repository variable TRUSTED_PUBLISHING is "true", which is
-# set once the crates exist on crates.io and trust this workflow. Until then a maintainer
-# publishes by hand, pushes the tag, and dispatches this workflow on that tag for the binaries:
+# All of that is off until the repository variable TRUSTED_PUBLISHING is "true", which is set once
+# the crates exist on crates.io and trust this workflow: release-plz compares with the published
+# crate, and fails on a tag crates.io doesn't have. Until then a maintainer bumps the version in a
+# pull request, pushes the tag, and dispatches this workflow on that tag for the binaries:
 # `gh workflow run release.yml --ref TAG -f tag=TAG`, so the attestation names the tag's commit.
 
 name: release
@@ -34,7 +35,7 @@ env:
 
 jobs:
   release-pr:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && vars.TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

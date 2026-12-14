@@ -40,7 +40,7 @@ What runs when:
 ## Changes
 
 - **Commits and pull request titles** follow [Conventional Commits](https://www.conventionalcommits.org) with the scopes in `hk.pkl`. Pull requests are squash-merged, so the title becomes the commit and the changelog entry: write it for users.
-- **Releases**: release-plz keeps a release PR open; merging it publishes ([decision 0004](docs/decisions/0004-releases.md)). It writes CHANGELOG.md from the commits with git-cliff's rules in `cliff.toml`.
+- **Releases**: from the first crates.io publish, release-plz keeps a release PR open; merging it publishes. Until then the bump is a pull request made by hand ([decision 0004](docs/decisions/0004-releases.md)). release-plz writes CHANGELOG.md from the commits with git-cliff's rules in `cliff.toml`.
 - **Dependencies**: a new Rust crate needs a row in DEPENDENCIES.md and a cargo-vet audit, trust entry or exemption (`cargo vet` says which). A crate that touches key material also needs what the README's [crate criteria](README.md#crates) ask. Prefer what's already in the graph.
 - **Docs**: the README is the design and its reasons; [docs/spec](docs/spec/README.md) says exactly what the code does; anything about one piece of code lives with that code. Every README line should give a reader something they need.
 - **Protocol changes** change the spec, the formal models and the code together, and the README if a guarantee moves.

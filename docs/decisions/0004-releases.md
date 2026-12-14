@@ -9,7 +9,7 @@ How a release is cut, what it contains, and how a deployer checks it.
 ## Decision
 
 - **What ships.** Both crates on crates.io, `kilotun-proto` and `kilotun`, released together under one version; and on the GitHub release, static Linux binaries for x86_64 and aarch64 (musl), `SHA256SUMS`, and a Sigstore-signed build provenance attestation.
-- **Release PRs from [release-plz](https://release-plz.dev).** Every push to master refreshes one PR that bumps the version from the Conventional Commits since the last release and writes CHANGELOG.md with git-cliff's rules in `cliff.toml`. Merging it releases ([`release.yml`](../../.github/workflows/release.yml)). Until the first crates.io publish release-plz has no released version to compare with, so it drafts the section from the whole history and skips commits that change no crate; before merging, edit the section down to the changes since the previous tag.
+- **Release PRs from [release-plz](https://release-plz.dev).** Every push to master refreshes one PR that bumps the version from the Conventional Commits since the last release and writes CHANGELOG.md with git-cliff's rules in `cliff.toml`. Merging it releases ([`release.yml`](../../.github/workflows/release.yml)). This starts with the first crates.io publish: release-plz compares with the published crate, and stops at a tag crates.io doesn't have. Until then the version and its changelog section are bumped by hand in a `chore(release)` pull request.
 - **Pre-releases.** A version with a pre-release part, such as `0.1.0-alpha.1`, ships its binaries, checksums and attestation as a GitHub pre-release, cut by the manual path below; crates.io gets its first version at `0.1.0`.
 - **crates.io by Trusted Publishing.** CI publishes with a short-lived token from GitHub's OIDC identity, so no crates.io token is stored anywhere. The first version is published by hand, because Trusted Publishing can only be configured for a crate that exists.
 - **Reproducible binaries.** Each target is built twice, on two runners, in one build environment pinned whole: a Rust image by digest, with its C compiler, and musl from the Debian snapshot that image was built from ([`scripts/release/Containerfile`](../../scripts/release/Containerfile)). `SOURCE_DATE_EPOCH` comes from the commit and every build path is remapped ([`scripts/release-build.sh`](../../scripts/release-build.sh)). The release fails unless both copies match byte for byte. Pinning only the Rust toolchain wasn't enough: aws-lc-sys is C, and v0.1.0-alpha.1, built on the runner's own compiler, carries that compiler's exact package revision.
@@ -33,7 +33,7 @@ Already in place, set with `gh`:
 
 - Actions may open pull requests (`can_approve_pull_request_reviews`), so release-plz runs on the workflow's own token. No personal token is stored. GitHub holds the CI run of a pull request that token opens until a maintainer approves it, in the Actions tab or with `gh api -X POST repos/justin13888/kilotun/actions/runs/<id>/approve`; it then runs the full tier like any pull request. A run dispatched on the branch doesn't count: its `ci-success` isn't the pull request's.
 - The environment `crates-io`, deployable only from protected branches.
-- The variable `TRUSTED_PUBLISHING`, `false`.
+- The variable `TRUSTED_PUBLISHING`, `false`, which also keeps release-plz from running.
 
 After the first manual publish: add each crate's Trusted Publishing entry on crates.io for this repository, `release.yml` and the `crates-io` environment, then `gh variable set TRUSTED_PUBLISHING --body true`.
 
