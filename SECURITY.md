@@ -4,7 +4,7 @@
 
 Use GitHub's [private vulnerability reporting](https://github.com/justin13888/kilotun/security/advisories/new). Please don't open a public issue. You'll get an answer within a week, and the advisory is published with the fix.
 
-Every release so far is an alpha. A flaw in the design is as welcome as one in code: the protocol is specified in [docs/spec](docs/spec/README.md) and modelled in [docs/model](docs/model/README.md).
+Every 0.x release is alpha quality, and nobody independent has reviewed the design or the code ([Decisions](README.md#decisions)). A flaw in the design is as welcome as one in code: the protocol is specified in [docs/spec](docs/spec/README.md) and modelled in [docs/model](docs/model/README.md).
 
 ## Design decisions a reviewer should know
 
