@@ -1,0 +1,11 @@
+# qemu-system-aarch64, for scripts/vm-stress.sh's VM_ARCH=aarch64 on hosts without it. The base
+# image is pinned by digest, and apt reads only the Debian snapshot that image was built from,
+# checking its signatures.
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+RUN printf '%s\n' 'Types: deb' \
+      'URIs: http://snapshot.debian.org/archive/debian/20261123T000000Z' \
+      'Suites: trixie trixie-updates' 'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' >/etc/apt/sources.list.d/debian.sources \
+ && apt-get -o Acquire::Check-Valid-Until=false update \
+ && apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 \
+ && rm -rf /var/lib/apt/lists/*
