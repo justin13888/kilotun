@@ -4,7 +4,7 @@ kilotun is WireGuard whose preshared key (PSK) a small Rust daemon replaces on a
 
 It's for a link between two hosts that must stay private against someone who records traffic today and breaks one family of cryptography later, while trusting nothing in between: not the network, not an overlay's coordination server, not the clock. One daemon per host, one config file, no coordination server.
 
-> **Status: specified, not built.** This README is the design and its reasons; [docs/spec](docs/spec/README.md) is the normative protocol, [docs/model](docs/model/README.md) its formal model, and [docs/decisions](docs/decisions/README.md) what was settled by measurement. Nothing is released yet.
+> **Status: alpha.** Built, tested and formally modelled, but not yet independently reviewed, so not for production traffic ([Decisions](#decisions)). [Releases](https://github.com/justin13888/kilotun/releases) are pre-releases until 0.1.0. This README is the design and its reasons; [docs/spec](docs/spec/README.md) is the normative protocol, [docs/model](docs/model/README.md) its formal model, and [docs/decisions](docs/decisions/README.md) what was settled by measurement.
 
 ## Why
 
