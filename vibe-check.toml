@@ -1,0 +1,76 @@
+# vibe-check configuration: what ci.yml's `title` and `light` jobs and its clippy, test, doc and
+# msrv jobs check, running beside them as a trial (#16). The formal models, end-to-end tests,
+# fuzzing and the systemd unit stay in ci.yml. Every key is documented by `vibe-check schema`.
+version = 1
+
+[rust]
+fmt = true
+clippy = true
+test = "nextest"
+features = "all"
+docs = true
+deny = true
+advisories = true
+# The builtin leaves out tests and benches; `repo.command.msrv` below builds them too.
+msrv = false
+semver = false
+powerset = false
+unused-deps = false
+
+[repo]
+# The builtin doesn't know the scopes in hk.pkl; `repo.command.commits` does.
+commits = "none"
+actions = ["actionlint", "zizmor"]
+shell = ["shellcheck"]
+toml = "taplo"
+typos = true
+# cargo-deny scans the advisories.
+deps = "none"
+
+[[repo.command]]
+name = "msrv"
+command = ["mise", "run", "msrv"]
+group = "cargo"
+
+# Workspaces of their own, which only need their advisories checked (`mise run deny`).
+[[repo.command]]
+name = "advisories-fuzz"
+command = ["cargo", "deny", "--manifest-path", "fuzz/Cargo.toml", "--config", "deny.toml", "check", "advisories"]
+
+[[repo.command]]
+name = "advisories-bench"
+command = [
+  "cargo",
+  "deny",
+  "--manifest-path",
+  "scripts/bench/primitives/Cargo.toml",
+  "--config",
+  "deny.toml",
+  "check",
+  "advisories",
+]
+
+[[repo.command]]
+name = "vet"
+command = ["mise", "run", "vet"]
+
+[[repo.command]]
+name = "deps-ledger"
+command = ["mise", "run", "deps:check"]
+
+[[repo.command]]
+name = "commits"
+command = ["mise", "run", "commits:check"]
+
+# The pull request's title, which squash-merge makes the commit on master. Nothing to check
+# outside a pull request.
+[[repo.command]]
+name = "title"
+command = ["bash", "-c", '[[ -z ${PR_TITLE:-} ]] || scripts/commits.sh message "$PR_TITLE"']
+
+[env]
+pass = ["PR_TITLE"]
+
+[baseline]
+# As in ci.yml, an advisory fails whether or not the pull request brought it in.
+"rust.advisories" = false
