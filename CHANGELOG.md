@@ -5,6 +5,23 @@ All notable changes to kilotun are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and kilotun adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0-alpha.3](https://github.com/justin13888/kilotun/releases/tag/v0.1.0-alpha.3) - 2026-12-14
+
+### Added
+
+- *(model)* Check the exchange in Tamarin, in every scenario ([#18](https://github.com/justin13888/kilotun/pull/18))
+
+### Fixed
+
+- *(wg)* Refuse to start on a WireGuard interface something else configured ([#21](https://github.com/justin13888/kilotun/pull/21))
+- *(release)* Pin the toolchain before the first cargo call, so rustup downloads nothing ([#15](https://github.com/justin13888/kilotun/pull/15))
+- *(release)* Mount the output directory, so release-build.sh can write anywhere ([#20](https://github.com/justin13888/kilotun/pull/20))
+
+### Documentation
+
+- The spec holds only the protocol, with each message in one place ([#13](https://github.com/justin13888/kilotun/pull/13))
+- The 24-hour soak of v0.1.0-alpha.2 passed ([#19](https://github.com/justin13888/kilotun/pull/19))
+
 ## [0.1.0-alpha.2](https://github.com/justin13888/kilotun/releases/tag/v0.1.0-alpha.2) - 2026-12-12
 
 ### Fixed
