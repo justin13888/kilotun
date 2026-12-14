@@ -55,13 +55,14 @@ jobs:
           persist-credentials: false
       - name: KVM, QEMU and xorriso
         # The runners have KVM, but only root may open it. The tools come from Ubuntu's signed
-        # archive.
+        # archive, the only source updated (see ci.yml).
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
             sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::SourceParts=- \
+            -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             qemu-system-x86 qemu-utils xorriso
       - env:

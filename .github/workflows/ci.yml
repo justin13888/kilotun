@@ -113,19 +113,22 @@ jobs:
       - name: Namespaces, netem and tools for e2e
         if: matrix.task == 'e2e'
         # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the test needs one.
-        # The tools come from Ubuntu's signed archive.
+        # The tools come from Ubuntu's signed archive, the only source updated: the image lists
+        # others, and one of them failing fails `apt-get update`.
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe wireguard
           sudo modprobe sch_netem
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::SourceParts=- \
+            -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             nftables iperf3 wireguard-tools
       - name: WireGuard tools for unit
         if: matrix.task == 'unit'
         run: |
           sudo modprobe wireguard
-          sudo apt-get update
+          sudo apt-get update -o Dir::Etc::SourceParts=- \
+            -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard-tools
       - name: Nightly for fuzz
         if: matrix.task == 'fuzz'
