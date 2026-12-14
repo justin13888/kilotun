@@ -30,6 +30,7 @@ pub(super) const WGPEER_F_UPDATE_ONLY: u32 = 4;
 
 pub(super) const WGDEVICE_A_IFNAME: u16 = 2;
 pub(super) const WGDEVICE_A_PRIVATE_KEY: u16 = 3;
+pub(super) const WGDEVICE_A_PUBLIC_KEY: u16 = 4;
 pub(super) const WGDEVICE_A_FLAGS: u16 = 5;
 pub(super) const WGDEVICE_A_LISTEN_PORT: u16 = 6;
 pub(super) const WGDEVICE_A_PEERS: u16 = 8;
@@ -347,6 +348,47 @@ impl PeerScan {
                 "peer without WGPEER_A_LAST_HANDSHAKE_TIME",
             )),
             (false, false) => Err(Error::PeerNotFound),
+        }
+    }
+}
+
+/// Reads whose interface it is from the messages of a `WG_CMD_GET_DEVICE` dump.
+///
+/// The dump also holds the interface's private key and its peers' PSKs. Those stay in the receive
+/// buffer, which is zeroized; only the public key is copied out.
+#[derive(Default)]
+pub(super) struct OwnerScan {
+    public_key: Option<[u8; 32]>,
+    has_peers: bool,
+}
+
+impl OwnerScan {
+    /// Reads one message's payload: `genlmsghdr` and the device's attributes.
+    pub(super) fn message(&mut self, payload: &[u8]) -> Result<(), Error> {
+        let body = payload
+            .get(GENL_HDRLEN..)
+            .ok_or(Error::Malformed("short genetlink message"))?;
+        for (ty, v) in attrs(body)? {
+            match ty {
+                WGDEVICE_A_PUBLIC_KEY => {
+                    let key = v
+                        .try_into()
+                        .map_err(|_| Error::Malformed("WGDEVICE_A_PUBLIC_KEY"))?;
+                    self.public_key = Some(key);
+                }
+                WGDEVICE_A_PEERS => self.has_peers |= !attrs(v)?.is_empty(),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the interface is free to take: it has `ours` as its key, or neither a key (the
+    /// kernel then sends none) nor a peer, as `ip link add` leaves it.
+    pub(super) fn free_for(&self, ours: &[u8; 32]) -> bool {
+        match self.public_key {
+            Some(key) => key == *ours,
+            None => !self.has_peers,
         }
     }
 }

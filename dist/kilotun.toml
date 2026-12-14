@@ -14,8 +14,9 @@ role = "initiator"
 # role = "responder"
 
 # The WireGuard interface. kilotun creates it if it is missing, sets its private key and listen
-# port, manages its one peer, and brings it up. Its IP address and routes belong to the OS: see
-# docs/deploy.md, step 4. 1 to 15 characters, no "/".
+# port, manages its one peer, and brings it up. It must be kilotun's alone: one that something
+# else configured is refused. Its IP address and routes belong to the OS: see docs/deploy.md,
+# step 4. 1 to 15 characters, no "/".
 interface = "wg0"
 
 # The directory `kilotun keygen` wrote.

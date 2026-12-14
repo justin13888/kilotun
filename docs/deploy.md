@@ -56,7 +56,7 @@ ExecStartPre=+/usr/sbin/ip address replace 10.0.0.1/24 dev wg0
 EOF
 ```
 
-Use `10.0.0.1/24` on the responder and `10.0.0.2/24` on the initiator, or any pair of your own.
+Use `10.0.0.1/24` on the responder and `10.0.0.2/24` on the initiator, or any pair of your own. If the host already has a `wg0`, use another name: see [Beside an existing tunnel](#beside-an-existing-tunnel).
 
 ## 5. Config
 
@@ -120,10 +120,29 @@ kilotun health
 
 The tunnel stays dark until the first exchange completes over the recovery port, a few seconds after both ends are up. Then `kilotun health` shows the same `epoch_id` on both hosts, and a new one every two minutes ([health.md](spec/health.md)). `ping 10.0.0.1` from the initiator checks the path.
 
+## Beside an existing tunnel
+
+kilotun runs next to another WireGuard tunnel or an overlay between the same hosts, so the two can be compared before anything moves. It needs its own of everything below; these values are examples. Set them before step 4, whose drop-in assigns the address before the daemon has checked the interface.
+
+| What | Where | Example |
+| --- | --- | --- |
+| Interface | `interface`, and both lines of the drop-in in step 4 | `kt0` |
+| WireGuard port | `listen_port` on the responder, `endpoint` on the initiator | 51830 |
+| Recovery port | `recovery_listen` on the responder, `recovery` on the initiator | 51832 |
+| In-tunnel port | `tunnel_port`, the same on both hosts, if the responder already uses UDP 51821 | 51831 |
+| Tunnel subnet | the drop-in, `tunnel_address` and `allowed_ips` | `10.9.0.0/24` |
+
+- **The interface is kilotun's alone.** It sets the private key and removes every peer it finds there, so it refuses to start on an interface that has another key, or peers and no key.
+- **`endpoint` and `recovery` are the responder's own address**, not its address in the other tunnel, or kilotun's traffic runs inside that tunnel.
+- **Nothing moves by itself.** kilotun adds no routes: only the drop-in's subnet uses the new tunnel, and the other keeps all its traffic. `ping` and `iperf3` to each tunnel's address compare the two.
+
+To remove it, on both hosts: `systemctl disable --now kilotun`, then `ip link delete kt0`.
+
 ## Running it
 
 - **Health.** `kilotun health` reads the socket at `/run/kilotun/health.sock`, as root or a member of the `kilotun` group. Alert on `dark`, on `recovery` being set, and on NTS quorum lost ([health.md](spec/health.md)).
 - **Logs** go to the journal: `journalctl -u kilotun`.
 - **Reload** after a config change: `systemctl reload kilotun`. A config that doesn't load is refused and the running one kept.
 - **Revoke** a peer whose keys leaked: put the keys it generates anew in its peer directory and reload, and the old keys' WireGuard peer and PSK are dropped at once, every message under them refused ([state-machine.md](spec/state-machine.md#revocation-and-reload)). To cut the tunnel instead, `systemctl disable --now kilotun`: stopping drops the PSK too. A config has exactly one peer, so removing the `[[peer]]` makes a reload refuse the file.
+- **New keys for this host**: after `kilotun keygen` into a fresh directory, reload. If the daemon was restarted instead, it refuses the interface, which still has the old key: `ip link delete` it and start again.
 - **Upgrade**: install the new binary as in step 1 and `systemctl restart kilotun`. A restart drops the PSK; the tunnel is dark for one exchange, never classical.

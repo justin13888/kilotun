@@ -137,3 +137,37 @@ fn two_interfaces_over_loopback() {
     a.open(&sk_a, Some(PORT_A)).unwrap();
     assert!(matches!(a.status(peer_b), Err(Error::PeerNotFound)));
 }
+
+/// Run as `unshare -rn cargo test -p kilotun dataplane -- --ignored`.
+#[test]
+#[ignore = "needs CAP_NET_ADMIN in its own network namespace: unshare -rn"]
+fn refuses_an_interface_something_else_configured() {
+    let (ours, other) = (secret(0x0a), secret(0x0b));
+    let peer = WgPeer(x25519::public(&secret(0x0c)));
+
+    // As `ip link add` leaves it: no key, no peer.
+    let mut route = Socket::open(None).unwrap();
+    let seq = route.next_seq();
+    route
+        .request("create kt-c", seq, wireguard::new_link(seq, "kt-c"), |_| {
+            Ok(())
+        })
+        .unwrap();
+    let mut theirs = KernelWireGuard::new("kt-c").unwrap();
+    theirs.open(&other, Some(51003)).unwrap();
+    theirs
+        .set_peer(peer, &settings(51004, [10, 0, 0, 3], None), &psk(3))
+        .unwrap();
+
+    let mut wg = KernelWireGuard::new("kt-c").unwrap();
+    let refused = wg.open(&ours, Some(51005)).unwrap_err();
+    assert!(matches!(&refused, Error::InterfaceInUse(name) if name == "kt-c"));
+    assert!(theirs.status(peer).is_ok(), "its peer is still there");
+
+    // The same key is a restart, and a reload may bring new keys.
+    KernelWireGuard::new("kt-c")
+        .unwrap()
+        .open(&other, Some(51003))
+        .unwrap();
+    wg.already_ours(true).open(&ours, Some(51005)).unwrap();
+}

@@ -2,12 +2,13 @@
 
 use std::fmt;
 
+use kilotun_proto::crypto::x25519;
 use kilotun_proto::{Psk, Secret};
 use rustix::io::Errno;
 use rustix::net::netlink;
 
 use super::netlink::Socket;
-use super::wireguard::{self, PeerOp, PeerScan};
+use super::wireguard::{self, OwnerScan, PeerOp, PeerScan};
 use super::{DataPlane, Error, PeerSettings, PeerStatus, WgPeer};
 
 /// How many times a dump the kernel marks inconsistent (`NLM_F_DUMP_INTR`) is run.
@@ -19,6 +20,8 @@ pub struct KernelWireGuard {
     interface: String,
     family: u16,
     genl: Socket,
+    /// Whether this process configured the interface already.
+    ours: bool,
 }
 
 impl fmt::Debug for KernelWireGuard {
@@ -54,7 +57,16 @@ impl KernelWireGuard {
             interface: interface.to_owned(),
             family: family.ok_or(Error::Malformed("no CTRL_ATTR_FAMILY_ID"))?,
             genl,
+            ours: false,
         })
+    }
+
+    /// Says this process configured the interface already, so [`DataPlane::open`] takes it
+    /// whatever its key: a reload may have changed the host's keys.
+    #[must_use]
+    pub fn already_ours(mut self, ours: bool) -> Self {
+        self.ours = ours;
+        self
     }
 
     /// The interface's name.
@@ -66,6 +78,34 @@ impl KernelWireGuard {
         let seq = self.genl.next_seq();
         let msg = wireguard::set_peers(self.family, seq, &self.interface, ops)?;
         self.genl.request(op, seq, msg, |_| Ok(()))
+    }
+
+    /// Dumps the interface into a scan from `new`, starting over if the kernel says it changed
+    /// meanwhile.
+    fn scan<S>(
+        &mut self,
+        new: impl Fn() -> S,
+        message: impl Fn(&mut S, &[u8]) -> Result<(), Error>,
+    ) -> Result<S, Error> {
+        for _ in 0..DUMP_ATTEMPTS {
+            let mut scan = new();
+            let seq = self.genl.next_seq();
+            let msg = wireguard::get_device(self.family, seq, &self.interface);
+            let family = self.family;
+            let consistent = self.genl.dump("read the interface", seq, msg, |r| {
+                if r.ty == family {
+                    message(&mut scan, r.payload)
+                } else {
+                    Ok(())
+                }
+            })?;
+            if consistent {
+                return Ok(scan);
+            }
+        }
+        Err(Error::Malformed(
+            "the interface kept changing during the dump",
+        ))
     }
 }
 
@@ -81,7 +121,13 @@ impl DataPlane for KernelWireGuard {
             wireguard::new_link(seq, &self.interface),
             |_| Ok(()),
         ) {
-            Err(e) if e.raw_os_error() == Some(Errno::EXIST.raw_os_error()) => {}
+            Err(e) if e.raw_os_error() == Some(Errno::EXIST.raw_os_error()) => {
+                // Taking it over drops its key and every peer, so never someone else's tunnel.
+                let owner = self.scan(OwnerScan::default, OwnerScan::message)?;
+                if !self.ours && !owner.free_for(&x25519::public(private_key)) {
+                    return Err(Error::InterfaceInUse(self.interface.clone()));
+                }
+            }
             r => r?,
         }
 
@@ -129,26 +175,9 @@ impl DataPlane for KernelWireGuard {
     }
 
     fn status(&mut self, peer: WgPeer) -> Result<PeerStatus, Error> {
-        for _ in 0..DUMP_ATTEMPTS {
-            let mut scan = PeerScan::new(peer);
-            let seq = self.genl.next_seq();
-            let msg = wireguard::get_device(self.family, seq, &self.interface);
-            let family = self.family;
-            let consistent = self.genl.dump("read the interface", seq, msg, |r| {
-                if r.ty == family {
-                    scan.message(r.payload)
-                } else {
-                    Ok(())
-                }
-            })?;
-            if consistent {
-                return Ok(PeerStatus {
-                    last_handshake: scan.finish()?,
-                });
-            }
-        }
-        Err(Error::Malformed(
-            "the interface kept changing during the dump",
-        ))
+        let scan = self.scan(|| PeerScan::new(peer), PeerScan::message)?;
+        Ok(PeerStatus {
+            last_handshake: scan.finish()?,
+        })
     }
 }
