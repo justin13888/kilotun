@@ -246,15 +246,13 @@ install_kilotun() {
   else
     to_vm "$name" dist/kilotun.service /etc/systemd/system/kilotun.service
   fi
-  # 3. Keys.
+  # 3. Keys, and the public ones packed for the other host.
   vssh "$name" "install -d -m 0755 /etc/kilotun /etc/kilotun/peers &&
     kilotun keygen /etc/kilotun/private >/dev/null &&
     chown -R kilotun:kilotun /etc/kilotun/private"
   vssh "$name" kilotun pubkey /etc/kilotun/private >"$RUN/$name.pubkey"
-  mkdir -p "$RUN/pub/$name"
-  for f in mlkem.pub mceliece.pub wireguard.pub; do
-    from_vm "$name" "/etc/kilotun/private/$f" "$RUN/pub/$name/$f"
-  done
+  vssh "$name" tar -C /etc/kilotun/private -cf /root/kt/kilotun-keys.tar mlkem.pub mceliece.pub wireguard.pub
+  from_vm "$name" /root/kt/kilotun-keys.tar "$RUN/$name-keys.tar"
   # 4. The tunnel address.
   vssh "$name" "mkdir -p /etc/systemd/system/kilotun.service.d &&
     cat >/etc/systemd/system/kilotun.service.d/address.conf" <<EOF
@@ -264,14 +262,17 @@ ExecStartPre=+/usr/sbin/ip address replace ${TUNNEL_IP[$name]}/24 dev wg0
 EOF
 }
 
-# Step 3's copy of the peer's public keys, step 5's config, and 7, the start.
+# Step 3's unpacking of the peer's public keys, step 5's config, and 7, the start.
 configure() {
   local name=$1 peer=${PEER[$1]} pin peer_name
   peer_name=${ROLE[$peer]}
   pin=$(awk '/^mceliece_sha256/ {print $2}' "$RUN/$peer.pubkey")
   [[ -n $pin ]] || fail "no mceliece_sha256 in $peer's pubkey output"
-  vssh "$name" mkdir -p "/etc/kilotun/peers/$peer_name"
-  to_vm "$name" "$RUN"/pub/"$peer"/{mlkem.pub,mceliece.pub,wireguard.pub} "/etc/kilotun/peers/$peer_name/"
+  to_vm "$name" "$RUN/$peer-keys.tar" /root/kt/kilotun-keys.tar
+  vssh "$name" "PEER=$peer_name && install -d -m 0755 \"/etc/kilotun/peers/\$PEER\" &&
+    tar -C \"/etc/kilotun/peers/\$PEER\" --no-same-owner -xf /root/kt/kilotun-keys.tar mlkem.pub mceliece.pub wireguard.pub"
+  vssh "$name" kilotun pubkey "/etc/kilotun/peers/$peer_name" | cmp -s - "$RUN/$peer.pubkey" ||
+    fail "$name: pubkey of the copied keys differs from $peer's own"
   {
     echo "role = \"${ROLE[$name]}\""
     echo 'interface = "wg0"'
@@ -296,7 +297,7 @@ configure() {
     echo "tunnel_address = \"${TUNNEL_IP[$peer]}\""
     echo "allowed_ips = [\"${TUNNEL_IP[$peer]}/32\"]"
   } | vssh "$name" "cat >/etc/kilotun/kilotun.toml"
-  vssh "$name" kilotun check-config >/dev/null || fail "$name: check-config refused the config"
+  vssh "$name" runuser -u kilotun -- kilotun check-config >/dev/null || fail "$name: check-config refused the config"
   # Not in deploy.md: the stress interval, and the probe soak.py samples through.
   vssh "$name" "cat >/etc/systemd/system/kilotun.service.d/stress.conf" <<EOF
 [Service]
