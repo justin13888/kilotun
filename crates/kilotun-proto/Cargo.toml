@@ -24,7 +24,7 @@ libcrux-curve25519 = "=0.0.11"
 libcrux-hkdf = "=0.0.11"
 libcrux-ml-kem = "=0.0.13"
 libcrux-sha2 = "=0.0.11"
-rand_core = "0.6"
+rand_core = "0.10"
 thiserror = "2"
 zeroize = { version = "1", features = ["derive"] }
 
