@@ -55,6 +55,7 @@ pub fn poll_interval(random: [u8; 4]) -> Duration {
 #[derive(Clone, Debug, Default)]
 pub struct Samples {
     latest: Vec<Option<Sample>>,
+    rejected: Vec<u64>,
 }
 
 impl Samples {
@@ -62,7 +63,17 @@ impl Samples {
     pub fn new(servers: usize) -> Self {
         Self {
             latest: vec![None; servers],
+            rejected: vec![0; servers],
         }
+    }
+
+    /// Records how many replies `server` has dropped since start ([`Source::rejected`]).
+    ///
+    /// # Panics
+    ///
+    /// If `server` is not below the count given to [`Samples::new`].
+    pub fn record_rejected(&mut self, server: usize, total: u64) {
+        self.rejected[server] = total;
     }
 
     /// Records `server`'s newest sample, replacing its last one.
@@ -81,7 +92,13 @@ impl Samples {
 
     /// The `nts` object of the health document at `now`.
     pub fn health(&self, quorum: u32, now: Instant) -> NtsHealth {
-        health(self.latest.iter().flatten(), quorum, now)
+        NtsHealth {
+            rejected_replies: self
+                .rejected
+                .iter()
+                .fold(0, |sum, &n| sum.saturating_add(n)),
+            ..health(self.latest.iter().flatten(), quorum, now)
+        }
     }
 }
 
@@ -117,7 +134,8 @@ impl View {
     }
 }
 
-/// The `nts` object of the health document, from each server's latest sample.
+/// The `nts` object of the health document, from each server's latest sample, with no rejected
+/// replies.
 pub fn health<'a>(
     samples: impl IntoIterator<Item = &'a Sample> + Clone,
     quorum: u32,
@@ -134,6 +152,7 @@ pub fn health<'a>(
             .into_iter()
             .map(|s| now.saturating_duration_since(s.at).as_secs())
             .min(),
+        rejected_replies: 0,
     }
 }
 
@@ -389,6 +408,7 @@ mod tests {
                 agreeing: 3,
                 os_clock_offset_ms: Some(-4),
                 last_sample_age_s: Some(512),
+                rejected_replies: 0,
             }
         );
     }
@@ -405,6 +425,7 @@ mod tests {
                 agreeing: 1,
                 os_clock_offset_ms: None,
                 last_sample_age_s: Some(30),
+                rejected_replies: 0,
             }
         );
     }
@@ -419,8 +440,20 @@ mod tests {
                 agreeing: 0,
                 os_clock_offset_ms: None,
                 last_sample_age_s: None,
+                rejected_replies: 0,
             }
         );
+    }
+
+    #[test]
+    fn health_sums_each_servers_latest_rejected_total() {
+        let mut samples = Samples::new(3);
+        samples.record_rejected(0, 2);
+        samples.record_rejected(2, 1);
+        samples.record_rejected(0, 5);
+        assert_eq!(samples.health(2, now()).rejected_replies, 6);
+        samples.record_rejected(1, u64::MAX);
+        assert_eq!(samples.health(2, now()).rejected_replies, u64::MAX);
     }
 
     #[test]

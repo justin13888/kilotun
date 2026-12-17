@@ -66,4 +66,8 @@ pub struct NtsHealth {
     pub os_clock_offset_ms: Option<i64>,
     /// Seconds since the newest sample; null before the first.
     pub last_sample_age_s: Option<u64>,
+    /// NTP replies dropped since start, over all servers, because they failed NTS
+    /// authentication or validation or answered no request the daemon sent. One that grows
+    /// while samples fail suggests something on the path answers NTP itself, not packet loss.
+    pub rejected_replies: u64,
 }
