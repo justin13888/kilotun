@@ -769,7 +769,7 @@ dependencies = [
  "libcrux-hkdf",
  "libcrux-ml-kem",
  "libcrux-sha2",
- "rand_core 0.6.4",
+ "rand_core 0.10.1",
  "thiserror 2.0.21",
  "zeroize",
 ]
