@@ -22,7 +22,13 @@ The daemon listens on a Unix stream socket, `health_socket` in the config, mode 
     }
   ],
   "drops": { "bad_mac1": 12, "cookie_required": 0, "rate_limited": 0 },
-  "nts": { "quorum": true, "agreeing": 3, "os_clock_offset_ms": -4, "last_sample_age_s": 512 }
+  "nts": {
+    "quorum": true,
+    "agreeing": 3,
+    "os_clock_offset_ms": -4,
+    "last_sample_age_s": 512,
+    "rejected_replies": 0
+  }
 }
 ```
 

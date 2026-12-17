@@ -202,6 +202,7 @@ impl<D: DataPlane> Core<D> {
                 agreeing: 0,
                 os_clock_offset_ms: None,
                 last_sample_age_s: None,
+                rejected_replies: 0,
             },
         };
         let sends = core.apply(out, now, rng);
@@ -605,7 +606,7 @@ async fn serve(
         nts_tasks.spawn(async move {
             loop {
                 let result = source.sample().await;
-                if tx.send((index, result)).await.is_err() {
+                if tx.send((index, result, source.rejected())).await.is_err() {
                     return;
                 }
                 let mut random = [0; 4];
@@ -654,13 +655,16 @@ async fn serve(
                     pending.extend(core.tick(now, rng));
                 }
             }
-            Some((index, result)) = nts_rx.recv() => match result {
-                Ok(sample) => {
-                    samples.record(index, sample);
-                    log!(Debug, "nts_sample server={} offset_ms={}", config.nts.servers[index], sample.offset_ns / 1_000_000);
+            Some((index, result, rejected)) = nts_rx.recv() => {
+                samples.record_rejected(index, rejected);
+                match result {
+                    Ok(sample) => {
+                        samples.record(index, sample);
+                        log!(Debug, "nts_sample server={} offset_ms={}", config.nts.servers[index], sample.offset_ns / 1_000_000);
+                    }
+                    Err(e) => log!(Warn, "nts_failed server={} error=\"{e}\"", config.nts.servers[index]),
                 }
-                Err(e) => log!(Warn, "nts_failed server={} error=\"{e}\"", config.nts.servers[index]),
-            },
+            }
             r = health.accept() => if let Ok((mut stream, _)) = r {
                 core.nts = samples.health(config.nts.quorum, Instant::now());
                 let mut doc = serde_json::to_vec(&core.health(Instant::now())).expect("serializable");

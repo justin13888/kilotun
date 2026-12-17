@@ -17,8 +17,8 @@ use std::{
 use ntp_proto::{
     KeyExchangeClient, Measurement, NtpClock, NtpDuration, NtpInstant, NtpLeapIndicator, NtpSource,
     NtpSourceAction, NtpTimestamp, NtsClientConfig, ObservableSourceTimedata, PollInterval,
-    SourceConfig, SourceController, StateUpdate, SynchronizationConfig, System, SystemAction,
-    TimeSyncController,
+    ProtocolVersion, SourceConfig, SourceController, SourceNtsData, StateUpdate,
+    SynchronizationConfig, System, SystemAction, TimeSyncController,
 };
 use tokio::net::{TcpStream, UdpSocket, lookup_host};
 
@@ -42,6 +42,7 @@ pub struct Source {
     port: u16,
     client: KeyExchangeClient,
     session: Option<Session>,
+    rejected: u64,
 }
 
 /// What one key exchange gave: the cookies and keys (inside `ntp`) and where to send queries.
@@ -86,12 +87,19 @@ impl Source {
             port,
             client,
             session: None,
+            rejected: 0,
         })
     }
 
     /// The server's DNS name.
     pub fn server(&self) -> &str {
         &self.server
+    }
+
+    /// How many NTP replies this source has dropped since it was made because they failed NTS
+    /// authentication or validation, or answered no request it sent.
+    pub fn rejected(&self) -> u64 {
+        self.rejected
     }
 
     /// Measures the OS clock against the server once.
@@ -119,7 +127,7 @@ impl Source {
         let Some(session) = self.session.as_mut() else {
             unreachable!("set above");
         };
-        match session.query(&request).await {
+        match session.query(&request, &mut self.rejected).await {
             Ok(measurement) => check(&measurement),
             Err(Failure::Retry(e)) => Err(e),
             Err(Failure::Renegotiate(e)) => {
@@ -165,29 +173,7 @@ impl Source {
         };
         let socket = UdpSocket::bind(local).await.map_err(NtsError::Connect)?;
         socket.connect(addr).await.map_err(NtsError::Connect)?;
-
-        let internal = |e: ReadOnly| NtsError::Query(e.to_string());
-        let mut system = System::new(
-            ReadOnlyClock,
-            SynchronizationConfig::default(),
-            (),
-            Arc::new([]),
-        )
-        .map_err(internal)?;
-        let (ntp, _) = system
-            .create_ntp_source(
-                (),
-                SourceConfig::default(),
-                addr,
-                result.protocol_version,
-                Some(result.nts),
-            )
-            .map_err(internal)?;
-        Ok(Session {
-            system,
-            ntp,
-            socket,
-        })
+        Session::new(socket, addr, result.protocol_version, Some(result.nts))
     }
 }
 
@@ -200,6 +186,31 @@ enum Failure {
 }
 
 impl Session {
+    /// A session querying `addr` over `socket`, already connected to it.
+    fn new(
+        socket: UdpSocket,
+        addr: SocketAddr,
+        protocol_version: ProtocolVersion,
+        nts: Option<Box<SourceNtsData>>,
+    ) -> Result<Self, NtsError> {
+        let internal = |e: ReadOnly| NtsError::Query(e.to_string());
+        let mut system = System::new(
+            ReadOnlyClock,
+            SynchronizationConfig::default(),
+            (),
+            Arc::new([]),
+        )
+        .map_err(internal)?;
+        let (ntp, _) = system
+            .create_ntp_source((), SourceConfig::default(), addr, protocol_version, nts)
+            .map_err(internal)?;
+        Ok(Self {
+            system,
+            ntp,
+            socket,
+        })
+    }
+
     /// The next request, or `None` when the session needs replacing.
     fn request(&mut self) -> Option<Vec<u8>> {
         let mut request = None;
@@ -213,7 +224,12 @@ impl Session {
         request
     }
 
-    async fn query(&mut self, request: &[u8]) -> Result<Measurement<NtpDuration>, Failure> {
+    /// Sends `request` and waits for its measurement, adding each reply it drops to `rejected`.
+    async fn query(
+        &mut self,
+        request: &[u8],
+        rejected: &mut u64,
+    ) -> Result<Measurement<NtpDuration>, Failure> {
         let retry = |m: String| Failure::Retry(NtsError::Query(m));
         let send_time = ntp_now();
         self.socket
@@ -223,9 +239,11 @@ impl Session {
 
         let deadline = tokio::time::Instant::now() + QUERY_TIMEOUT;
         let mut buf = [0u8; 2048];
+        // Replies dropped during this query, for the timeout's message.
+        let mut dropped = 0u64;
         loop {
             let n = match tokio::time::timeout_at(deadline, self.socket.recv(&mut buf)).await {
-                Err(_) => return Err(retry(format!("no response in {QUERY_TIMEOUT:?}"))),
+                Err(_) => return Err(retry(timed_out(dropped))),
                 Ok(Err(e)) => return Err(retry(format!("receiving: {e}"))),
                 Ok(Ok(n)) => n,
             };
@@ -268,7 +286,10 @@ impl Session {
             // Rejected. Anything that doesn't echo this request's random transmit timestamp
             // is someone else's packet: keep waiting.
             match rejection(request, response) {
-                Rejection::NotOurs => {}
+                Rejection::NotOurs => {
+                    dropped += 1;
+                    *rejected = rejected.saturating_add(1);
+                }
                 Rejection::Nak => {
                     return Err(Failure::Renegotiate(NtsError::Query(
                         "NTS NAK: cookie refused".into(),
@@ -276,12 +297,31 @@ impl Session {
                 }
                 Rejection::Kiss(code) => return Err(retry(format!("kiss-of-death {code}"))),
                 Rejection::Invalid => {
-                    return Err(Failure::Renegotiate(NtsError::Query(
-                        "response failed authentication or validation".into(),
-                    )));
+                    *rejected = rejected.saturating_add(1);
+                    return Err(Failure::Renegotiate(NtsError::Query(format!(
+                        "response at stratum {} failed authentication or validation \
+                         (NTP intercepted?)",
+                        response[1]
+                    ))));
                 }
             }
         }
+    }
+}
+
+/// The error of a query that got no measurement before [`QUERY_TIMEOUT`], having dropped
+/// `dropped` replies.
+fn timed_out(dropped: u64) -> String {
+    match dropped {
+        0 => format!("no response in {QUERY_TIMEOUT:?}"),
+        1 => format!(
+            "no valid response in {QUERY_TIMEOUT:?}: 1 reply failed authentication or matched \
+             no request (NTP intercepted?)"
+        ),
+        n => format!(
+            "no valid response in {QUERY_TIMEOUT:?}: {n} replies failed authentication or \
+             matched no request (NTP intercepted?)"
+        ),
     }
 }
 
@@ -565,6 +605,87 @@ mod tests {
         assert_eq!(
             rejection(&req, &header([7; 8], 2, *b"GPS\0")),
             Rejection::Invalid
+        );
+    }
+
+    /// A session without NTS to a local socket standing in for the server, and the request
+    /// that session sends first.
+    async fn local_session() -> (Session, UdpSocket, Vec<u8>) {
+        let server = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        socket.connect(addr).await.unwrap();
+        let mut session = Session::new(socket, addr, ProtocolVersion::V4, None).unwrap();
+        let request = session.request().unwrap();
+        (session, server, request)
+    }
+
+    /// The transmit timestamp at 40..48 of `request`.
+    fn transmit(request: &[u8]) -> [u8; 8] {
+        request[40..48].try_into().unwrap()
+    }
+
+    #[tokio::test]
+    async fn replies_to_no_request_are_counted_until_the_timeout() {
+        let (mut session, server, request) = local_session().await;
+        let mut other = transmit(&request);
+        other[7] ^= 1;
+        let reply = header(other, 4, *b"GPS\0");
+        let answer = tokio::spawn(async move {
+            let mut buf = [0; 2048];
+            let (_, from) = server.recv_from(&mut buf).await.unwrap();
+            for _ in 0..3 {
+                server.send_to(&reply, from).await.unwrap();
+            }
+            server
+        });
+        let mut rejected = 2;
+        let err = match session.query(&request, &mut rejected).await {
+            Err(Failure::Retry(e)) => e,
+            Err(Failure::Renegotiate(e)) => panic!("renegotiated: {e}"),
+            Ok(m) => panic!("measured {m:?}"),
+        };
+        answer.await.unwrap();
+        assert_eq!(rejected, 5);
+        assert!(err.to_string().contains("3 replies failed"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_invalid_reply_to_the_request_is_counted_at_once() {
+        let (mut session, server, request) = local_session().await;
+        // Echoes the request, but at a stratum ntp-proto refuses.
+        let reply = header(transmit(&request), 17, *b"GPS\0");
+        let answer = tokio::spawn(async move {
+            let mut buf = [0; 2048];
+            let (_, from) = server.recv_from(&mut buf).await.unwrap();
+            server.send_to(&reply, from).await.unwrap();
+            server
+        });
+        let mut rejected = 0;
+        let started = Instant::now();
+        let err = match session.query(&request, &mut rejected).await {
+            Err(Failure::Renegotiate(e)) => e,
+            Err(Failure::Retry(e)) => panic!("retried: {e}"),
+            Ok(m) => panic!("measured {m:?}"),
+        };
+        answer.await.unwrap();
+        assert!(started.elapsed() < QUERY_TIMEOUT);
+        assert_eq!(rejected, 1);
+        assert!(err.to_string().contains("stratum 17"), "{err}");
+    }
+
+    #[test]
+    fn a_timeout_tells_dropped_replies_from_none() {
+        assert_eq!(timed_out(0), "no response in 5s");
+        assert_eq!(
+            timed_out(1),
+            "no valid response in 5s: 1 reply failed authentication or matched no request \
+             (NTP intercepted?)"
+        );
+        assert_eq!(
+            timed_out(3),
+            "no valid response in 5s: 3 replies failed authentication or matched no request \
+             (NTP intercepted?)"
         );
     }
 
