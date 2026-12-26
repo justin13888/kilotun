@@ -22,7 +22,7 @@ use ntp_proto::{
 };
 use tokio::net::{TcpStream, UdpSocket, lookup_host};
 
-use super::{NtsError, Sample};
+use super::{NtsError, Sample, split_host_port};
 
 /// The NTS key exchange's TCP port (RFC 8915).
 pub const KE_PORT: u16 = 4460;
@@ -70,20 +70,18 @@ impl Source {
         let client = KeyExchangeClient::new(&NtsClientConfig::default())
             .map_err(|e| NtsError::KeyExchange(e.to_string()))?;
         let server = server.into();
-        let (server, port) = match server.rsplit_once(':') {
-            Some((host, port)) if !host.contains(':') => {
-                let port = port.parse().map_err(|_| {
-                    NtsError::Connect(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!("bad port in `{server}`"),
-                    ))
-                })?;
-                (host.to_owned(), port)
-            }
-            _ => (server, KE_PORT),
+        let (host, port) = split_host_port(&server);
+        let port = match port {
+            Some(port) => port.parse().map_err(|_| {
+                NtsError::Connect(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("bad port in `{server}`"),
+                ))
+            })?,
+            None => KE_PORT,
         };
         Ok(Self {
-            server,
+            server: host.to_owned(),
             port,
             client,
             session: None,
@@ -745,6 +743,11 @@ mod tests {
         assert_eq!((s.server(), s.port), ("nts.example", 4461));
         let s = Source::new("nts.example").unwrap();
         assert_eq!(s.port, KE_PORT);
-        assert!(Source::new("nts.example:x").is_err());
+        for bad in ["nts.example:", "nts.example:x", "nts.example:65536"] {
+            assert!(
+                matches!(Source::new(bad), Err(NtsError::Connect(_))),
+                "{bad}"
+            );
+        }
     }
 }
