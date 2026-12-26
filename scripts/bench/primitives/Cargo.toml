@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 libcrux-ml-kem = "=0.0.13"
 libcrux-curve25519 = "=0.0.11"
-aws-lc-rs = "=1.19.0"
+aws-lc-rs = "=1.20.0"
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
 classic-mceliece-rust = { version = "=3.1.0", default-features = false, features = [
   "mceliece6688128",
