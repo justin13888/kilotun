@@ -26,7 +26,9 @@ pub enum DropReason {
     Reassembly,
     /// A rate limit's bucket was empty.
     RateLimited,
-    /// An AEAD tag didn't verify: a sealed ID, auth, conf, ack, biscuit or cookie.
+    /// An AEAD tag didn't verify: a sealed ID, auth, conf, ack, biscuit or cookie. Also counts
+    /// an invalid public key: a low-order X25519 key, or an ML-KEM key that fails FIPS 203's
+    /// encapsulation key check.
     BadAead,
     /// A peer ID no configured peer has.
     UnknownPeer,
