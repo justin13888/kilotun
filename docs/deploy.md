@@ -18,7 +18,7 @@ gh attestation verify "kilotun-$VERSION-$TARGET" --repo justin13888/kilotun
 install -m 0755 "kilotun-$VERSION-$TARGET" /usr/bin/kilotun
 ```
 
-The attestation proves the binary was built by this repository's release workflow from the tagged commit ([decision 0004](decisions/0004-releases.md)). `gh` needs a login (`gh auth login`, any GitHub account); to keep that off the host, run everything but `install` on another machine and copy the binary over. The binary is static, so it needs nothing else installed, but the kernel needs the `wireguard` module, in every mainline kernel since 5.6.
+The attestation proves the binary was built by this repository's release workflow from the tagged commit ([decision 0004](decisions/0004-releases.md)). `gh` needs a login (`gh auth login`, any GitHub account); to keep that off the host, run everything but `install` on another machine and copy the binary over, and step 2's unit the same way. The binary is static, so it needs nothing else installed, but the kernel needs the `wireguard` module, in every mainline kernel since 5.6.
 
 From 0.1.0 the crate is on crates.io too: `cargo install --locked kilotun`. `--locked` builds with the dependency versions this release was tested and vetted with; without it cargo takes the newest compatible ones. Such a build is yours, not the attested one.
 
@@ -26,11 +26,25 @@ From 0.1.0 the crate is on crates.io too: `cargo install --locked kilotun`. `--l
 
 ```sh
 useradd --system --no-create-home --shell /usr/sbin/nologin kilotun
+```
+
+The unit is checked like the binary. In step 1's directory, with its `$VERSION` and `SHA256SUMS`; if that is on another machine, run everything but `install` there and copy `kilotun.service` to the host too:
+
+```sh
+gh release download "$VERSION" --repo justin13888/kilotun --pattern kilotun.service
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify kilotun.service --repo justin13888/kilotun
+install -m 0644 kilotun.service /etc/systemd/system/kilotun.service
+```
+
+v0.1.0 and its pre-releases don't have the unit among their assets, so the download finds nothing. For those, fetch it from the tag instead; only TLS protects it then, so read it before step 7:
+
+```sh
 curl -fsSLo /etc/systemd/system/kilotun.service \
   "https://raw.githubusercontent.com/justin13888/kilotun/$VERSION/dist/kilotun.service"
 ```
 
-`$VERSION` is step 1's. The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([hardening.md](hardening.md)). It comes from the tag over TLS, not with the attestation, so read it before step 7; it is short.
+The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([hardening.md](hardening.md)).
 
 ## 3. Keys (both hosts)
 
