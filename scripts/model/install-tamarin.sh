@@ -21,9 +21,9 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/tamarin" "$work/maude"
-curl --proto '=https' --tlsv1.2 -fsSL "$TAMARIN_URL" -o "$work/tamarin.tar.gz"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-max-time 60 "$TAMARIN_URL" -o "$work/tamarin.tar.gz"
 echo "$TAMARIN_SHA256  $work/tamarin.tar.gz" | sha256sum -c --quiet
-curl --proto '=https' --tlsv1.2 -fsSL "$MAUDE_URL" -o "$work/maude.zip"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-max-time 60 "$MAUDE_URL" -o "$work/maude.zip"
 echo "$MAUDE_SHA256  $work/maude.zip" | sha256sum -c --quiet
 tar --no-same-owner -xzf "$work/tamarin.tar.gz" -C "$work/tamarin"
 unzip -q "$work/maude.zip" -d "$work/maude"

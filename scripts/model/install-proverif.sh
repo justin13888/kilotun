@@ -17,7 +17,11 @@ if [[ -x "$prefix/bin/proverif" ]] && grep -q "$VERSION" <<<"$("$prefix/bin/prov
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-fetch() { curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 --max-time 60 "$1" -o "$work/proverif.tar.gz"; }
+# No retry starts after 60 s, so a host that only times out soon gives way to the mirror.
+fetch() {
+  curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 --max-time 60 --retry 3 --retry-max-time 60 \
+    "$1" -o "$work/proverif.tar.gz"
+}
 fetch "$URL" || fetch "$MIRROR"
 echo "$SHA256  $work/proverif.tar.gz" | sha256sum -c --quiet
 tar --no-same-owner -xzf "$work/proverif.tar.gz" -C "$work"

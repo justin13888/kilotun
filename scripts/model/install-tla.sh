@@ -11,7 +11,7 @@ if [[ -f $jar ]] && echo "$SHA256  $jar" | sha256sum -c --quiet 2>/dev/null; the
   echo "$jar"; exit 0
 fi
 mkdir -p "$prefix"
-curl --proto '=https' --tlsv1.2 -fsSL -o "$jar.part" \
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-max-time 60 -o "$jar.part" \
   "https://github.com/tlaplus/tlaplus/releases/download/v$VERSION/tla2tools.jar"
 echo "$SHA256  $jar.part" | sha256sum -c --quiet
 mv "$jar.part" "$jar"
