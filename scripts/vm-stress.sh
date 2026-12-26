@@ -197,7 +197,7 @@ wait_ssh() {
   vssh "$name" cloud-init status --wait >/dev/null || fail "$name: cloud-init failed"
 }
 
-# The binaries, and the SHA256SUMS deploy.md checks them against.
+# The binaries and the unit, and the SHA256SUMS deploy.md checks them against.
 binaries() {
   local version
   version=$(cargo metadata --format-version 1 --no-deps --locked |
@@ -207,13 +207,20 @@ binaries() {
   if [[ -n ${VM_RELEASE:-} ]]; then
     TAG=$VM_RELEASE
     say "downloading and verifying release $TAG"
+    # v0.1.0 and its pre-releases have no unit among their assets, so theirs comes from the tag,
+    # unchecked. Any other release without one fails below.
+    local unit=("$RUN/bin/kilotun.service")
+    [[ $TAG =~ ^v0\.1\.0(-.*)?$ ]] && unit=()
     gh release download "$TAG" --repo "$REPO" --dir "$RUN/bin" --pattern SHA256SUMS \
+      --pattern kilotun.service \
       --pattern "kilotun-$TAG-x86_64-unknown-linux-musl" \
       --pattern "kilotun-$TAG-aarch64-unknown-linux-musl"
     (cd "$RUN/bin" && sha256sum -c SHA256SUMS --ignore-missing --quiet)
-    for f in "$RUN"/bin/kilotun-*; do
+    for f in "$RUN"/bin/kilotun-* "${unit[@]}"; do
       gh attestation verify "$f" --repo "$REPO" >/dev/null || fail "attestation of $f"
     done
+    [[ ${#unit[@]} -gt 0 ]] || curl -fsSLo "$RUN/bin/kilotun.service" \
+      "https://raw.githubusercontent.com/$REPO/$TAG/dist/kilotun.service"
   else
     TAG=v$version
     local out=$RUN/bin/kilotun-$TAG-x86_64-unknown-linux-musl
@@ -224,7 +231,8 @@ binaries() {
       scripts/release-build.sh x86_64-unknown-linux-musl "$TAG" "$RUN/bin" >"$RUN/build.log" 2>&1 ||
         fail "build failed; see $RUN/build.log"
     fi
-    (cd "$RUN/bin" && sha256sum kilotun-* >SHA256SUMS)
+    cp dist/kilotun.service "$RUN/bin/"
+    (cd "$RUN/bin" && sha256sum kilotun-* kilotun.service >SHA256SUMS)
   fi
 }
 
@@ -233,19 +241,15 @@ install_kilotun() {
   local name=$1 target=x86_64-unknown-linux-musl
   [[ ${IMAGE[$name]} == *arm64 ]] && target=aarch64-unknown-linux-musl
   say "$name: installing kilotun as docs/deploy.md says"
-  # 1. The binary, checked against SHA256SUMS.
+  # 1. The binary, and 2's unit, checked against SHA256SUMS.
   vssh "$name" mkdir -p /root/kt
-  to_vm "$name" "$RUN/bin/SHA256SUMS" "$RUN/bin/kilotun-$TAG-$target" /root/kt/
+  to_vm "$name" "$RUN/bin/SHA256SUMS" "$RUN/bin/kilotun-$TAG-$target" \
+    "$RUN/bin/kilotun.service" /root/kt/
   vssh "$name" "cd /root/kt && sha256sum -c SHA256SUMS --ignore-missing --quiet &&
     install -m 0755 kilotun-$TAG-$target /usr/bin/kilotun"
-  # 2. The user and the unit: a release's from GitHub, this tree's otherwise.
+  # 2. The user and the unit.
   vssh "$name" useradd --system --no-create-home --shell /usr/sbin/nologin kilotun
-  if [[ -n ${VM_RELEASE:-} ]]; then
-    vssh "$name" curl -fsSLo /etc/systemd/system/kilotun.service \
-      "https://raw.githubusercontent.com/$REPO/$TAG/dist/kilotun.service"
-  else
-    to_vm "$name" dist/kilotun.service /etc/systemd/system/kilotun.service
-  fi
+  vssh "$name" install -m 0644 /root/kt/kilotun.service /etc/systemd/system/kilotun.service
   # 3. Keys, and the public ones packed for the other host.
   vssh "$name" "install -d -m 0755 /etc/kilotun /etc/kilotun/peers &&
     kilotun keygen /etc/kilotun/private >/dev/null &&

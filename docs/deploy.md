@@ -26,11 +26,25 @@ From 0.1.0 the crate is on crates.io too: `cargo install --locked kilotun`. `--l
 
 ```sh
 useradd --system --no-create-home --shell /usr/sbin/nologin kilotun
+```
+
+The unit is checked like the binary. In step 1's directory, with its `$VERSION` and `SHA256SUMS`:
+
+```sh
+gh release download "$VERSION" --repo justin13888/kilotun --pattern kilotun.service
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify kilotun.service --repo justin13888/kilotun
+install -m 0644 kilotun.service /etc/systemd/system/kilotun.service
+```
+
+v0.1.0 and its pre-releases don't have the unit among their assets, so the download finds nothing. For those, fetch it from the tag instead; only TLS protects it then, so read it before step 7:
+
+```sh
 curl -fsSLo /etc/systemd/system/kilotun.service \
   "https://raw.githubusercontent.com/justin13888/kilotun/$VERSION/dist/kilotun.service"
 ```
 
-`$VERSION` is step 1's. The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([hardening.md](hardening.md)). It comes from the tag over TLS, not with the attestation, so read it before step 7; it is short.
+The unit runs the daemon as `kilotun` with `CAP_NET_ADMIN` alone, a seccomp filter and locked memory ([hardening.md](hardening.md)).
 
 ## 3. Keys (both hosts)
 
