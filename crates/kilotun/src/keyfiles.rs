@@ -108,7 +108,8 @@ fn public_keys(dir: &Path, pin: Option<&str>) -> Result<StaticPublicKeys, Config
     })
 }
 
-fn wireguard_public(dir: &Path) -> Result<[u8; 32], ConfigError> {
+/// The WireGuard public key in a key directory, a host's own or a peer's. Reads no secret.
+pub fn wireguard_public(dir: &Path) -> Result<[u8; 32], ConfigError> {
     let path = dir.join(WIREGUARD_PUB);
     let text = read(&path)?;
     let key =
@@ -354,6 +355,8 @@ mod tests {
         let loaded = load_peer(&dir, None).unwrap();
         assert_eq!(loaded.peer.id, peer.id);
         assert_eq!(loaded.wireguard.0, x25519::public(&host.wireguard));
+
+        assert_eq!(wireguard_public(&dir).unwrap(), loaded.wireguard.0);
 
         let pin = sha256_hex(&fs::read(dir.join("mceliece.pub")).unwrap());
         assert!(load_peer(&dir, Some(&pin.to_uppercase())).is_ok());

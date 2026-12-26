@@ -10,6 +10,9 @@ After=network-online.target
 Type=exec
 ExecStart=/usr/bin/kilotun run --config /etc/kilotun/kilotun.toml
 ExecReload=/bin/kill -HUP $MAINPID
+# However the daemon ended, a crash included: removes the WireGuard peer, with its PSK and session,
+# which the kernel would otherwise keep. Must name the same config as ExecStart.
+ExecStopPost=/usr/bin/kilotun teardown --config /etc/kilotun/kilotun.toml
 Restart=on-failure
 RestartSec=5s
 

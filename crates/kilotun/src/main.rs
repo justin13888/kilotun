@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use kilotun::cli::{Cli, Command};
 use kilotun::config::Config;
+use kilotun::dataplane::KernelWireGuard;
 use kilotun::entropy::OsEntropy;
 use kilotun::{daemon, hardening, keyfiles};
 
@@ -63,6 +64,27 @@ fn command(command: Command) -> Result<(), Error> {
             print(&format!(
                 "ok peer_id {}",
                 keyfiles::hex(&loaded.host.identity.public.id.0)
+            ))
+        }
+        Command::Teardown {
+            config,
+            allow_unlocked_memory,
+        } => {
+            // Checking whose interface it is makes the kernel send its private key and PSKs too.
+            hardening::harden(allow_unlocked_memory)?;
+            let text = std::fs::read_to_string(&config)
+                .map_err(|e| format!("{}: {e}", config.display()))?;
+            let config = Config::parse(&text, &config)?;
+            let ours = keyfiles::wireguard_public(&config.private_keys)?;
+            let removed = KernelWireGuard::new(&config.interface)?.remove_peers(&ours)?;
+            print(&format!(
+                "teardown interface={} {}",
+                config.interface,
+                if removed {
+                    "peers=removed"
+                } else {
+                    "nothing_to_remove"
+                }
             ))
         }
         Command::Health { socket } => {
