@@ -36,6 +36,8 @@ stateDiagram-v2
     Steady --> Rotating: EPOCH_INTERVAL
     Rotating --> Steady: Ack
     Rotating --> Recovering: timeout
+    Rotating --> Recovering: install failed, after backoff
+    Recovering --> Recovering: install failed, after backoff
     Steady --> Fallback: no handshake for DESYNC_AFTER, holds unacked
     Steady --> Recovering: no handshake for DESYNC_AFTER
     Fallback --> Steady: handshake, unacked becomes current
@@ -52,7 +54,7 @@ Rotating runs in the tunnel, Recovering on the recovery path.
 
 An exchange sends InitHello and retransmits it after `RETRANSMIT_INITIAL`, doubling up to `RETRANSMIT_MAX`, each with ±20% jitter. On a valid RespHello it sends InitConf, sets `unacked`, and retransmits InitConf on the same schedule until Ack.
 
-**On Ack**, it installs `unacked` as `current`, clears `unacked`, and resets the epoch timer.
+**On Ack**, it installs `unacked` as `current`, clears `unacked`, and resets the epoch timer. If WireGuard refuses the install, `current` and `unacked` stay as they were, and it starts a recovery after the same backoff as for an abandoned recovery exchange. The backoff starts over only after an install that worked.
 
 **Timeout.** An exchange that hasn't completed `EXCHANGE_TIMEOUT` after it started is abandoned: its ephemeral keys are zeroized. An abandoned in-tunnel exchange is retried at once on the recovery path; an abandoned recovery exchange is retried after `RECOVERY_BACKOFF_INITIAL`, doubling up to `RECOVERY_BACKOFF_MAX`. `unacked` survives a timeout: R may have installed it.
 
@@ -60,18 +62,20 @@ Only one exchange runs at a time. A new one replaces the old.
 
 ## Responder
 
-R answers InitHello with RespHello, or a CookieReply ([open-port.md](open-port.md)). On a valid InitConf with a new biscuit number it installs the PSK as `current`, records the number and sends Ack. Nothing else changes its state.
+R answers InitHello with RespHello, or a CookieReply ([open-port.md](open-port.md)). On a valid InitConf with a new biscuit number it records the number, installs the PSK as `current` and, once WireGuard has it, sends Ack. Nothing else changes its state.
+
+If the install fails, R sends no Ack and `current` stays as it was. I retransmits InitConf, and R tries the install again for each copy until one works; only then does it Ack. If none works before I's `EXCHANGE_TIMEOUT`, I recovers as from any lost exchange.
 
 ## Desync and recovery
 
 R installs before it sends Ack, and I only after it receives one, so I is never ahead of R. Two ends can disagree in only two ways:
 
-- **R ahead of I.** The Ack, or every InitConf retransmission, was lost: R installed `unacked`, I didn't.
-- **R dark.** R restarted and holds a random PSK.
+- **R ahead of I.** The Ack, or every InitConf retransmission, was lost, or I's own install failed: R installed `unacked`, I didn't.
+- **R dark.** R restarted and holds a random PSK, or an install that failed left its WireGuard without the peer.
 
 The initiator sets WireGuard's persistent keepalive for its peer to 25 s, and watches WireGuard's last handshake for it. With that keepalive, a session that is up has a handshake at least every `REKEY_AFTER_TIME` plus a few retries, so a handshake older than `DESYNC_AFTER` means handshakes are failing. Then:
 
-1. If it holds `unacked`, it installs `unacked` in place of `current` and waits `FALLBACK_WAIT`. A handshake in that time means R was ahead; `unacked` becomes `current`.
+1. If it holds `unacked`, it installs `unacked` in place of `current` and waits `FALLBACK_WAIT`. A handshake in that time means R was ahead; `unacked` becomes `current`. If that install fails, it doesn't wait: it goes to recovery after the backoff.
 2. Otherwise, or if that fails, it reinstalls `current`, so a late handshake still has a chance, and starts an exchange on the recovery path.
 
 A failed in-tunnel exchange also starts recovery ([above](#initiator)), so a restarted R is usually found at the next epoch, sooner than `DESYNC_AFTER`.
