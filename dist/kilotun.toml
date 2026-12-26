@@ -40,7 +40,8 @@ private_keys = "/etc/kilotun/private"
 
 [nts]
 # NTS servers (docs/spec/time.md), each a hostname with an optional ":port" (4460 if none). At
-# least `quorum` of them, preferably run by independent operators.
+# least `quorum` of them, preferably run by independent operators. Naming one host twice is an
+# error, even with different ports: it would count twice towards the quorum.
 servers = ["time.cloudflare.com", "nts.netnod.se", "ptbtime1.ptb.de"]
 # How many servers must agree for the daemon to have a view of time; at least 1.
 # quorum = 2
@@ -52,8 +53,9 @@ name = "responder"
 # The directory holding its mlkem.pub, mceliece.pub and wireguard.pub.
 public_keys = "/etc/kilotun/peers/responder"
 # The SHA-256 of its mceliece.pub in hex, as `kilotun pubkey` printed on the peer. Optional, but
-# it is what makes a copied mceliece.pub trustworthy: read it over a channel you trust.
-mceliece_sha256 = "054dbf1afb46ddb6796b5ce4f8d93863133684f69b91c0b47e5154945812efa8"
+# it is what makes a copied mceliece.pub trustworthy: read it over a channel you trust. The zeros
+# are a placeholder that matches no key: put the real hash here, or remove the line.
+mceliece_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
 # Initiator only, and required there: the responder's WireGuard address. A responder learns its
 # peer's from handshakes, and refuses this key.
 endpoint = "203.0.113.10:51820"
