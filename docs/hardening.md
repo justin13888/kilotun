@@ -31,6 +31,7 @@ What it doesn't cover:
 
 - **A daemon run without the unit**, or under a unit without that line. The old PSK and session stay live until a daemon starts on the interface again, which removes every peer first, or until `kilotun teardown` or `ip link delete`.
 - **A teardown that fails.** It needs a config that parses and the `wireguard.pub` the interface was set up with; if either changed on disk without a reload, it may refuse, and the session stays as above. The journal says so.
+- **A changed `interface`.** If its name changed on disk without a reload before the crash, the teardown looks for the new name, finds no such interface and succeeds: the journal says `nothing_to_remove`, not that it failed. The restarted daemon uses the new interface too, so the old one keeps its PSK and session until you `ip link delete` it.
 - **A daemon that hangs** without exiting. Nothing watches for that: the PSK stops rotating and the session stays up. `kilotun health` not answering is the sign.
 - **The other host.** It keeps its PSK, and its session until WireGuard expires it, until the next recovery replaces them. They carry nothing meanwhile, since this end has neither.
 
