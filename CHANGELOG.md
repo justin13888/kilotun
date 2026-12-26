@@ -5,6 +5,20 @@ All notable changes to kilotun are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and kilotun adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/justin13888/kilotun/compare/v0.1.0...v0.2.0) - 2026-12-26
+
+### Added
+
+- *(nts)* Tell NTP replies that fail authentication from no response ([#26](https://github.com/justin13888/kilotun/pull/26))
+
+### Fixed
+
+- *(proto)* Try `unacked` again whenever an exchange is abandoned ([#45](https://github.com/justin13888/kilotun/pull/45))
+- *(proto)* Never Ack an epoch the responder failed to install ([#39](https://github.com/justin13888/kilotun/pull/39))
+- *(kilotun)* Wipe every WireGuard private key buffer ([#40](https://github.com/justin13888/kilotun/pull/40))
+- *(config)* Refuse duplicate NTS hosts, and align the docs with the code ([#44](https://github.com/justin13888/kilotun/pull/44))
+- *(kilotun)* End the WireGuard session when the daemon crashes ([#49](https://github.com/justin13888/kilotun/pull/49))
+
 ## [0.1.0](https://github.com/justin13888/kilotun/releases/tag/v0.1.0) - 2026-12-14
 
 The first version on crates.io, with the same code as 0.1.0-alpha.3. Still alpha quality and not independently reviewed, so not for production traffic.
