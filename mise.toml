@@ -1,4 +1,5 @@
-# Tools and tasks for kilotun. Hooks, CI and a human run the same `mise run <task>`.
+# Tools and tasks for kilotun. Hooks and a human run `mise run <task>`; so does CI, except where
+# vibe-check.toml runs the same tool with the same flags itself.
 #
 # Rust itself comes from rustup via rust-toolchain.toml, not mise. Every tool here is a prebuilt
 # binary pinned to an exact version and locked by checksum in mise.lock.
@@ -76,9 +77,25 @@ run = "cargo doc --workspace --all-features --no-deps --locked"
 description = "Licences, advisories, bans and sources; advisories for the primitives harness and fuzz targets too"
 run = [
   "cargo deny --all-features check",
-  "cargo deny --manifest-path scripts/bench/primitives/Cargo.toml --config deny.toml check advisories",
-  "cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml check advisories",
+  "mise run deny:advisories scripts/bench/primitives",
+  "mise run deny:advisories fuzz",
 ]
+
+# fuzz/Cargo.lock names kilotun-proto's version and dependencies, which release-plz and Dependabot
+# change without it. Cargo would then update it in place, and vibe-check fails a run that changes a
+# tracked file, so cargo works on a copy of the lockfile.
+[tasks."deny:advisories"]
+description = "Advisories for the workspace of its own in DIR"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+dir=${1:?usage: mise run deny:advisories DIR}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$dir/Cargo.lock" "$tmp/"
+CARGO_RESOLVER_LOCKFILE_PATH="$tmp/Cargo.lock" \
+  cargo deny --manifest-path "$dir/Cargo.toml" --config deny.toml check advisories
+'''
 
 [tasks.vet]
 description = "Every crate in the graph is audited, comes from a trusted publisher, or is a listed exemption"
@@ -152,7 +169,7 @@ exit "$bad"
 '''
 
 [tasks."ci:light"]
-description = "What every pull request and push to master runs"
+description = "What vibe-check runs in CI, except the tests, docs and MSRV build"
 run = [
   "mise run lint",
   "mise run deny",
@@ -162,7 +179,7 @@ run = [
 ]
 
 [tasks."ci:full"]
-description = "Everything the full CI tier runs, except `unit`, which installs into the system"
+description = "Everything CI runs on a pull request, except `unit`, which installs into the system"
 run = [
   "mise run ci:light",
   "mise run clippy",

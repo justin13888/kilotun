@@ -1,8 +1,10 @@
-# Every run gets the light tier: linters, licences and advisories, vetting, the dependency ledger
-# and commit messages. Pull requests, a manual dispatch and the nightly run get the full tier on
-# top: clippy, tests, docs, MSRV, the formal models, end-to-end tests, fuzzing and the systemd
-# unit installed for real. Pushes to master run only the light tier, since the pull request they
-# came from ran the full one.
+# Every run gets vibe-check, on the checks vibe-check.toml names: linters, clippy, tests, docs,
+# MSRV, licences and advisories, vetting, the dependency ledger, commit messages and the pull
+# request's title. Pull requests, a manual dispatch and the nightly run get the full tier on top:
+# the formal models, end-to-end tests, fuzzing and the systemd unit installed for real, which need
+# sudo, a second toolchain or up to half an hour each. Pushes to master run only the light tier,
+# vibe-check, since the pull request they came from ran the full one; it also saves the build
+# cache pull requests start from.
 # Branch protection requires only `ci-success`, which passes when every job that ran passed.
 
 name: ci
@@ -14,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: light or full
+        description: light (vibe-check alone) or full
         default: full
         type: choice
         options: [light, full]
@@ -55,34 +57,24 @@ jobs:
             echo "full=false" >>"$GITHUB_OUTPUT"
           fi
 
-  title:
-    # Squash-merge makes the pull request title the commit on master.
-    if: github.event_name == 'pull_request'
+  vibe-check:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install_args: hk pkl
-      - env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: hk run commit-msg <(echo "$TITLE")
-
-  light:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
           fetch-depth: 0
+          persist-credentials: false
+      # The repository's own tools, checked against mise.lock: vibe-check uses these, and would
+      # install what is missing without the lockfile's checksums.
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: rustup toolchain install
+      - uses: getkono/vibe-check@e64013b0fd94cd5e3edbad9531cf13f2111bbc0f # v0.2.0
+        env:
+          # Squash-merge makes the pull request title the commit on master.
+          PR_TITLE: ${{ github.event.pull_request.title }}
         with:
-          shared-key: light
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - run: mise run ci:light
+          # A cached pass would hide a new advisory, or a commit message changed over the same tree.
+          args: --no-cache
 
   full:
     needs: tier
@@ -91,10 +83,6 @@ jobs:
       fail-fast: false
       matrix:
         task:
-          - "clippy"
-          - "test"
-          - "doc"
-          - "msrv"
           - "model"
           - "e2e"
           - "fuzz"
@@ -142,7 +130,7 @@ jobs:
 
   ci-success:
     if: always()
-    needs: [tier, title, light, full]
+    needs: [tier, vibe-check, full]
     runs-on: ubuntu-24.04
     steps:
       - env:
