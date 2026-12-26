@@ -497,17 +497,26 @@ impl Fingerprint {
     }
 }
 
-async fn udp(bind: SocketAddr, device: Option<&str>) -> Result<tokio::net::UdpSocket, DaemonError> {
-    let socket = tokio::net::UdpSocket::bind(bind)
-        .await
-        .map_err(io(format!("binding {bind}")))?;
+/// A UDP socket on `bind`, for traffic through `device` only when one is named. The device comes
+/// before the port: a port bound first would take datagrams from every interface until then.
+fn udp(bind: SocketAddr, device: Option<&str>) -> Result<tokio::net::UdpSocket, DaemonError> {
+    use socket2::{Domain, Protocol, Socket, Type};
+
+    let socket = Socket::new(Domain::for_address(bind), Type::DGRAM, Some(Protocol::UDP))
+        .map_err(io("creating a UDP socket"))?;
     if let Some(device) = device {
         // Only datagrams that came through WireGuard reach the in-tunnel socket.
         socket
             .bind_device(Some(device.as_bytes()))
             .map_err(io(format!("binding to {device}")))?;
     }
-    Ok(socket)
+    socket
+        .bind(&bind.into())
+        .map_err(io(format!("binding {bind}")))?;
+    socket
+        .set_nonblocking(true)
+        .and_then(|()| tokio::net::UdpSocket::from_std(socket.into()))
+        .map_err(io(format!("using the socket on {bind}")))
 }
 
 fn unspecified(like: std::net::IpAddr) -> std::net::IpAddr {
@@ -580,8 +589,8 @@ async fn serve(
     let now = Instant::now();
     let (mut core, mut pending) = Core::start(loaded, dataplane, now, rng, epoch_interval)
         .map_err(|e| DaemonError::DataPlane(e.to_string()))?;
-    let tunnel = udp(tunnel_bind, Some(&config.interface)).await?;
-    let recovery = udp(recovery_bind, None).await?;
+    let tunnel = udp(tunnel_bind, Some(&config.interface))?;
+    let recovery = udp(recovery_bind, None)?;
     log!(
         Info,
         "started role={} interface={} tunnel={} recovery={}",
@@ -1032,5 +1041,34 @@ allowed_ips = ["10.0.0.1/32"]
             assert_eq!(hi.peers[0].epoch_id, hr.peers[0].epoch_id);
             assert!(p.wg.borrow().up());
         }
+    }
+
+    /// With both the device and the port unusable, the error says which was tried first.
+    #[tokio::test]
+    async fn a_socket_takes_its_device_before_its_port() {
+        let holder = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let taken = holder.local_addr().unwrap();
+        let failed = |device| match udp(taken, device) {
+            Err(DaemonError::Io { what, .. }) => what,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(failed(Some("kilotun-none")), "binding to kilotun-none");
+        assert_eq!(failed(None), format!("binding {taken}"));
+    }
+
+    #[tokio::test]
+    async fn a_socket_on_a_device_receives() {
+        let socket = udp("127.0.0.1:0".parse().unwrap(), Some("lo")).unwrap();
+        assert_eq!(socket.device().unwrap().as_deref(), Some(&b"lo"[..]));
+        let from = udp("127.0.0.1:0".parse().unwrap(), None).unwrap();
+        from.send_to(b"hi", socket.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut buf = [0; 8];
+        let (n, source) = socket.recv_from(&mut buf).await.unwrap();
+        assert_eq!(
+            (&buf[..n], source),
+            (&b"hi"[..], from.local_addr().unwrap())
+        );
     }
 }
