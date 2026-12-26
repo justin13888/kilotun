@@ -6,7 +6,8 @@
    the two ends never run a session on a PSK nobody exchanged, that I adopts only PSKs R
    installed, and that after any finite run of faults (lost, duplicated or reordered messages,
    restarts of either end, an install that fails, an outage of the recovery path) the tunnel comes
-   back with both ends on the same PSK, with no human step. *)
+   back with both ends on the same PSK, with no human step. An outage of the recovery path may never
+   end; the tunnel then still comes back wherever R holds I's current or unacked PSK. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
