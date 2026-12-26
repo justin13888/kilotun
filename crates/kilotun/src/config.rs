@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::keyfiles::{self, HostKeys, PeerKeys};
+use crate::nts::split_host_port;
 
 /// The default config path.
 pub const DEFAULT_PATH: &str = "/etc/kilotun/kilotun.toml";
@@ -216,10 +217,7 @@ fn parse_prefix(s: &str) -> Result<(IpAddr, u8), ConfigError> {
 /// The host an `nts.servers` entry names, without its port and in one spelling, so that entries
 /// for the same host compare equal.
 fn nts_host(server: &str) -> String {
-    let host = match server.rsplit_once(':') {
-        Some((host, _)) if !host.contains(':') => host,
-        _ => server,
-    };
+    let (host, _) = split_host_port(server);
     host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
 }
 

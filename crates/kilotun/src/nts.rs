@@ -42,6 +42,15 @@ pub enum NtsError {
     Query(String),
 }
 
+/// Splits an `nts.servers` entry into its host and the text of its port, if it has one. An entry
+/// with more than one colon is all host.
+pub(crate) fn split_host_port(server: &str) -> (&str, Option<&str>) {
+    match server.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') => (host, Some(port)),
+        _ => (server, None),
+    }
+}
+
 /// The time until the next sample of one server: `NTS_POLL` ±10%, spread evenly by `random`,
 /// which the caller fills from its RNG.
 pub fn poll_interval(random: [u8; 4]) -> Duration {
@@ -213,6 +222,14 @@ mod tests {
             at: now.checked_sub(Duration::from_secs(age_s)).unwrap(),
             offset_ns: offset_ms * MS,
         }
+    }
+
+    #[test]
+    fn only_a_lone_colon_starts_a_port() {
+        assert_eq!(split_host_port("a.example"), ("a.example", None));
+        assert_eq!(split_host_port("a.example:1"), ("a.example", Some("1")));
+        assert_eq!(split_host_port("a.example:"), ("a.example", Some("")));
+        assert_eq!(split_host_port("fd00::1"), ("fd00::1", None));
     }
 
     fn now() -> Instant {
