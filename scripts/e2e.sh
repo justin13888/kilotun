@@ -259,8 +259,13 @@ exchange_failed() {
   [[ $(health i 'p["exchanges_failed"]') -gt $FAILED_BEFORE ]]
 }
 
+# r_ahead: R is on an epoch I isn't on. It compares IDs, which both ends share, not the `epoch`
+# counters, which restart with each daemon. Neither end may be dark (a null ID).
 r_ahead() {
-  [[ $(health r 'p["epoch"]') -gt $(health i 'p["epoch"]') ]]
+  local a b
+  a=$(health i 'p["epoch_id"]') || return 1
+  b=$(health r 'p["epoch_id"]') || return 1
+  [[ "$a" != None && "$b" != None && "$a" != "$b" ]]
 }
 
 # drops HOST: every drop the host counted.
