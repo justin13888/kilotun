@@ -576,16 +576,6 @@ mod tests {
     }
 
     #[test]
-    fn new_reads_the_port_and_refuses_a_bad_one() {
-        let named = |server: &str| Source::new(server).map(|s| (s.server, s.port));
-        assert_eq!(named("a.example").unwrap(), ("a.example".into(), KE_PORT));
-        assert_eq!(named("a.example:123").unwrap(), ("a.example".into(), 123));
-        for bad in ["a.example:", "a.example:nts", "a.example:65536"] {
-            assert!(matches!(named(bad), Err(NtsError::Connect(_))), "{bad}");
-        }
-    }
-
-    #[test]
     fn rejection_ignores_other_requests_packets() {
         let req = request([1; 8]);
         assert_eq!(
@@ -753,6 +743,11 @@ mod tests {
         assert_eq!((s.server(), s.port), ("nts.example", 4461));
         let s = Source::new("nts.example").unwrap();
         assert_eq!(s.port, KE_PORT);
-        assert!(Source::new("nts.example:x").is_err());
+        for bad in ["nts.example:", "nts.example:x", "nts.example:65536"] {
+            assert!(
+                matches!(Source::new(bad), Err(NtsError::Connect(_))),
+                "{bad}"
+            );
+        }
     }
 }
