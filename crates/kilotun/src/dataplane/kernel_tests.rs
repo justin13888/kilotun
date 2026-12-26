@@ -136,6 +136,12 @@ fn two_interfaces_over_loopback() {
     // Opening an existing interface again tolerates EEXIST and removes every peer.
     a.open(&sk_a, Some(PORT_A)).unwrap();
     assert!(matches!(a.status(peer_b), Err(Error::PeerNotFound)));
+
+    // A PSK for a peer that isn't there is an error, not a silent success.
+    assert!(matches!(
+        a.set_psk(peer_b, &psk(1)),
+        Err(Error::PeerNotFound)
+    ));
 }
 
 /// Run as `unshare -rn cargo test -p kilotun dataplane -- --ignored`.

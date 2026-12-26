@@ -8,6 +8,8 @@ set -euo pipefail
 VERSION=2.05
 SHA256=4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
 URL="https://bblanche.gitlabpages.inria.fr/proverif/proverif$VERSION.tar.gz"
+# opam's copy of the same tarball, for when ProVerif's own host is down.
+MIRROR="https://opam.ocaml.org/cache/sha256/${SHA256:0:2}/$SHA256"
 
 prefix=${1:-$(cd "$(dirname "$0")/../.." && pwd)/target/tools}
 if [[ -x "$prefix/bin/proverif" ]] && grep -q "$VERSION" <<<"$("$prefix/bin/proverif" -help 2>&1)"; then
@@ -15,7 +17,8 @@ if [[ -x "$prefix/bin/proverif" ]] && grep -q "$VERSION" <<<"$("$prefix/bin/prov
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL "$URL" -o "$work/proverif.tar.gz"
+fetch() { curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 --max-time 60 "$1" -o "$work/proverif.tar.gz"; }
+fetch "$URL" || fetch "$MIRROR"
 echo "$SHA256  $work/proverif.tar.gz" | sha256sum -c --quiet
 tar --no-same-owner -xzf "$work/proverif.tar.gz" -C "$work"
 (cd "$work/proverif$VERSION" && ./build -nointeract >/dev/null)
