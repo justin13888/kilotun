@@ -20,7 +20,12 @@ enum Mode {
     /// Acked: `unacked` is on its way into WireGuard, and becomes `current` once it's there.
     Installing,
     /// Handshakes stopped and `unacked` is installed, to see whether R had it.
-    Fallback { since: Instant, until: Instant },
+    /// If it didn't, a recovery is due at `recover_at`.
+    Fallback {
+        since: Instant,
+        until: Instant,
+        recover_at: Instant,
+    },
     /// An exchange on the recovery path is due at `at`.
     Recover { at: Instant },
 }
@@ -155,14 +160,24 @@ impl Initiator {
             self.ex = None;
             out.push(Output::Note(Note::ExchangeFailed(path)));
             match path {
+                // The fallback under way decides what comes next.
+                Path::Tunnel if matches!(self.mode, Mode::Fallback { .. }) => {}
                 Path::Tunnel => self.mode = Mode::Recover { at: now },
                 Path::Recovery => self.back_off(now),
+            }
+            // R may hold `unacked`, and with the recovery path cut nothing else would find out.
+            if let Mode::Recover { at } = self.mode
+                && self.desynced(now)
+            {
+                self.fall_back(now, at, out);
             }
         }
         if self.ex.as_ref().is_some_and(|ex| now >= ex.retransmit_at) {
             self.send(now, rng, out);
         }
-        if let Mode::Fallback { until, .. } = self.mode
+        if let Mode::Fallback {
+            until, recover_at, ..
+        } = self.mode
             && now >= until
         {
             // R didn't hold `unacked`: put current back, so a late handshake can still work.
@@ -176,7 +191,7 @@ impl Initiator {
                 }),
                 None => out.push(Output::Dark { peer }),
             }
-            self.mode = Mode::Recover { at: now };
+            self.mode = Mode::Recover { at: recover_at };
         }
         match self.mode {
             Mode::Recover { at }
@@ -193,6 +208,35 @@ impl Initiator {
             }
             _ => {}
         }
+    }
+
+    /// Whether handshakes on `current` have failed for `desync_after`.
+    fn desynced(&self, now: Instant) -> bool {
+        let reference = self
+            .last_handshake
+            .map_or(self.last_install, |h| h.max(self.last_install));
+        self.current.is_some()
+            && now.saturating_duration_since(reference) > self.timers().desync_after
+    }
+
+    /// Tries `unacked`, if there is one, before the recovery due at `recover_at`.
+    fn fall_back(&mut self, now: Instant, recover_at: Instant, out: &mut Vec<Output>) {
+        let Some((psk, epoch_id)) = &self.unacked else {
+            self.mode = Mode::Recover { at: recover_at };
+            return;
+        };
+        out.push(Output::Install {
+            peer: self.cfg.responder.id,
+            psk: psk.duplicate(),
+            epoch_id: *epoch_id,
+            reset_peer: false,
+        });
+        out.push(Output::Note(Note::Fallback));
+        self.mode = Mode::Fallback {
+            since: now,
+            until: now + self.timers().fallback_wait,
+            recover_at,
+        };
     }
 
     fn handshake(&mut self, now: Instant, age: Option<Duration>, out: &mut Vec<Output>) {
@@ -214,29 +258,7 @@ impl Initiator {
                 self.last_install = now;
                 self.backoff = t.recovery_backoff_initial;
             }
-            Mode::Steady if self.current.is_some() => {
-                let reference = self
-                    .last_handshake
-                    .map_or(self.last_install, |h| h.max(self.last_install));
-                if now.saturating_duration_since(reference) <= t.desync_after {
-                    return;
-                }
-                if let Some((psk, epoch_id)) = &self.unacked {
-                    out.push(Output::Install {
-                        peer: self.cfg.responder.id,
-                        psk: psk.duplicate(),
-                        epoch_id: *epoch_id,
-                        reset_peer: false,
-                    });
-                    out.push(Output::Note(Note::Fallback));
-                    self.mode = Mode::Fallback {
-                        since: now,
-                        until: now + t.fallback_wait,
-                    };
-                } else {
-                    self.mode = Mode::Recover { at: now };
-                }
-            }
+            Mode::Steady if self.desynced(now) => self.fall_back(now, now, out),
             _ => {}
         }
     }

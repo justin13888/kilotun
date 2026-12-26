@@ -40,6 +40,7 @@ stateDiagram-v2
     Recovering --> Recovering: install failed, after backoff
     Steady --> Fallback: no handshake for DESYNC_AFTER, holds unacked
     Steady --> Recovering: no handshake for DESYNC_AFTER
+    Recovering --> Fallback: timeout, no handshake for DESYNC_AFTER, holds unacked
     Fallback --> Steady: handshake, unacked becomes current
     Fallback --> Recovering: none within FALLBACK_WAIT
 ```
@@ -56,7 +57,7 @@ An exchange sends InitHello and retransmits it after `RETRANSMIT_INITIAL`, doubl
 
 **On Ack**, it installs `unacked` as `current`, clears `unacked`, and resets the epoch timer. If WireGuard refuses the install, `current` and `unacked` stay as they were, and it starts a recovery after the same backoff as for an abandoned recovery exchange. The backoff starts over only after an install that worked.
 
-**Timeout.** An exchange that hasn't completed `EXCHANGE_TIMEOUT` after it started is abandoned: its ephemeral keys are zeroized. An abandoned in-tunnel exchange is retried at once on the recovery path; an abandoned recovery exchange is retried after `RECOVERY_BACKOFF_INITIAL`, doubling up to `RECOVERY_BACKOFF_MAX`. `unacked` survives a timeout: R may have installed it.
+**Timeout.** An exchange that hasn't completed `EXCHANGE_TIMEOUT` after it started is abandoned: its ephemeral keys are zeroized. An abandoned in-tunnel exchange is retried at once on the recovery path; an abandoned recovery exchange is retried after `RECOVERY_BACKOFF_INITIAL`, doubling up to `RECOVERY_BACKOFF_MAX`. `unacked` survives a timeout: R may have installed it. If handshakes have also failed for `DESYNC_AFTER`, I tries `unacked` before that retry ([below](#desync-and-recovery)).
 
 Only one exchange runs at a time. A new one replaces the old.
 
@@ -79,6 +80,8 @@ The initiator sets WireGuard's persistent keepalive for its peer to 25 s, and wa
 2. Otherwise, or if that fails, it reinstalls `current`, so a late handshake still has a chance, and starts an exchange on the recovery path.
 
 A failed in-tunnel exchange also starts recovery ([above](#initiator)), so a restarted R is usually found at the next epoch, sooner than `DESYNC_AFTER`.
+
+It also means I is usually recovering already when handshakes reach `DESYNC_AFTER`: a rotation is abandoned `EPOCH_INTERVAL + EXCHANGE_TIMEOUT` after the last install, which is sooner. So, unless it is dark, I makes the same check each time it abandons an exchange, and while handshakes are failing it takes step 1 before the next recovery. The recovery's backoff runs during `FALLBACK_WAIT`, not after it. I therefore tries `unacked` and `current` in turn for as long as recovery fails, and a tunnel whose recovery path is cut comes back if R holds either.
 
 **When I restarts**, it is dark and starts on the recovery path. **When R restarts**, the initiator's next in-tunnel exchange or its desync check finds it.
 
