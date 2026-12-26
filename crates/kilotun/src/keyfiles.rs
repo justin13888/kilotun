@@ -111,7 +111,9 @@ fn public_keys(dir: &Path, pin: Option<&str>) -> Result<StaticPublicKeys, Config
 fn wireguard_public(dir: &Path) -> Result<[u8; 32], ConfigError> {
     let path = dir.join(WIREGUARD_PUB);
     let text = read(&path)?;
-    base64_decode_32(&text).ok_or_else(|| key_error(&path, "not a base64 WireGuard key"))
+    let key =
+        base64_decode_32(&text).ok_or_else(|| key_error(&path, "not a base64 WireGuard key"))?;
+    Ok(*key.expose())
 }
 
 /// Loads a peer's public key directory.
@@ -147,8 +149,7 @@ pub fn load_host(dir: &Path, rng: &mut dyn Entropy) -> Result<HostKeys, ConfigEr
 
     let path = dir.join(WIREGUARD_KEY);
     let text = read_secret(&path)?;
-    let mut wireguard = Secret::default();
-    *wireguard.expose_mut() =
+    let wireguard =
         base64_decode_32(&text).ok_or_else(|| key_error(&path, "not a base64 WireGuard key"))?;
     if x25519::public(&wireguard) != wireguard_public(dir)? {
         return Err(key_error(
@@ -239,8 +240,11 @@ pub fn keygen(dir: &Path, rng: &mut dyn Entropy) -> Result<Peer, KeygenError> {
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Standard base64 with padding (RFC 4648), as `wg` writes keys.
+///
+/// The string has room for a newline: appending one to a private key's text must not reallocate,
+/// which would free the old buffer without wiping it.
 pub fn base64_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4 + 1);
     for chunk in bytes.chunks(3) {
         let b = [
             chunk[0],
@@ -261,13 +265,15 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// A 32-byte key from `wg`'s base64 text, ignoring surrounding whitespace.
-pub fn base64_decode_32(text: &[u8]) -> Option<[u8; 32]> {
+/// A 32-byte key from `wg`'s base64 text, ignoring surrounding whitespace. It may be a private
+/// key, so it is decoded straight into a [`Secret`], which is wiped even if decoding fails.
+pub fn base64_decode_32(text: &[u8]) -> Option<Secret<32>> {
     let text = text.trim_ascii();
     if text.len() != 44 || text[43] != b'=' {
         return None;
     }
-    let mut out = Zeroizing::new([0u8; 33]);
+    let mut key = Secret::default();
+    let out: &mut [u8; 32] = key.expose_mut();
     let mut acc = 0u32;
     for (i, c) in text[..43].iter().enumerate() {
         let v = u32::try_from(B64.iter().position(|b| b == c)?).ok()?;
@@ -285,8 +291,6 @@ pub fn base64_decode_32(text: &[u8]) -> Option<[u8; 32]> {
     let [_, _, hi, lo] = (acc >> 2).to_be_bytes();
     out[30] = hi;
     out[31] = lo;
-    let mut key = [0; 32];
-    key.copy_from_slice(&out[..32]);
     Some(key)
 }
 
@@ -302,11 +306,16 @@ mod tests {
         let key: [u8; 32] = std::array::from_fn(|i| u8::try_from(i * 7).unwrap());
         let text = base64_encode(&key);
         assert_eq!(text.len(), 44);
-        assert_eq!(base64_decode_32(format!("{text}\n").as_bytes()), Some(key));
-        assert_eq!(base64_decode_32(b"short="), None);
+        assert!(
+            text.capacity() > text.len(),
+            "appending a newline must not reallocate a private key's text"
+        );
+        let decoded = base64_decode_32(format!("{text}\n").as_bytes()).unwrap();
+        assert_eq!(*decoded.expose(), key);
+        assert!(base64_decode_32(b"short=").is_none());
         let mut bad = text.into_bytes();
         bad[0] = b'*';
-        assert_eq!(base64_decode_32(&bad), None);
+        assert!(base64_decode_32(&bad).is_none());
     }
 
     /// A fresh directory under the system temp dir, removed on drop.
