@@ -80,6 +80,15 @@ impl fmt::Debug for MlKemSeed {
     }
 }
 
+impl MlKem1024 {
+    /// Whether `pk` passes FIPS 203's encapsulation key check (section 7.2): every coefficient is
+    /// reduced modulo q, so `pk` re-encodes to itself. A key from outside must pass it before
+    /// anything is encapsulated to it.
+    pub fn is_valid_public_key(pk: &[u8; mlkem1024::PUBLIC_KEY_LEN]) -> bool {
+        libcrux_ml_kem::mlkem1024::validate_public_key(&pk.into())
+    }
+}
+
 impl Kem for MlKem1024 {
     type PublicKey = Box<[u8; mlkem1024::PUBLIC_KEY_LEN]>;
     type SecretKey = MlKemSeed;
@@ -190,6 +199,23 @@ mod tests {
         let (ct2, ss2) = MlKem1024::encapsulate(&pk, &mut rng);
         assert_ne!(ct, ct2);
         assert_ne!(ss.expose(), ss2.expose());
+    }
+
+    #[test]
+    fn mlkem_public_keys_with_an_unreduced_coefficient_are_invalid() {
+        let (pk, _) = MlKem1024::generate(&mut TestRng(4));
+        assert!(MlKem1024::is_valid_public_key(&pk));
+        // The first coefficient is the low 12 bits of the first two bytes; q is 3329, 0xd01.
+        let with_first = |c: u16| {
+            let mut pk = pk.clone();
+            let [lo, hi] = c.to_le_bytes();
+            pk[0] = lo;
+            pk[1] = pk[1] & 0xf0 | hi;
+            pk
+        };
+        assert!(MlKem1024::is_valid_public_key(&with_first(3328)));
+        assert!(!MlKem1024::is_valid_public_key(&with_first(3329)));
+        assert!(!MlKem1024::is_valid_public_key(&with_first(4095)));
     }
 
     /// kilotun leaves wiping the expanded private key to libcrux's `Drop`. This catches an upgrade

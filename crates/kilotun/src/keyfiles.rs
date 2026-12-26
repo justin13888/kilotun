@@ -7,7 +7,7 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt 
 use std::path::{Path, PathBuf};
 
 use kilotun_proto::crypto::{self, x25519};
-use kilotun_proto::kem::{McElieceSecretKey, mceliece6688128, mlkem1024};
+use kilotun_proto::kem::{McElieceSecretKey, MlKem1024, mceliece6688128, mlkem1024};
 use kilotun_proto::keys::{
     KeyKind, Peer, StaticPublicKeys, StaticSecretKeys, decode_key_file, encode_key_file, mlkem_seed,
 };
@@ -91,6 +91,9 @@ fn public_keys(dir: &Path, pin: Option<&str>) -> Result<StaticPublicKeys, Config
     let mlkem: [u8; mlkem1024::PUBLIC_KEY_LEN] = decoded(&path, &file, KeyKind::MlKemPublic)?
         .try_into()
         .expect("length checked");
+    if !MlKem1024::is_valid_public_key(&mlkem) {
+        return Err(key_error(&path, "not a valid ML-KEM-1024 public key"));
+    }
     let path = dir.join(KeyKind::McEliecePublic.file_name());
     let file = read(&path)?;
     if let Some(pin) = pin
@@ -297,6 +300,8 @@ pub fn base64_decode_32(text: &[u8]) -> Option<Secret<32>> {
 
 #[cfg(test)]
 mod tests {
+    use kilotun_proto::keys::KEY_FILE_HEADER_LEN;
+
     use super::*;
 
     #[test]
@@ -378,5 +383,19 @@ mod tests {
         fs::copy(other.join("mlkem.pub"), dir.join("mlkem.pub")).unwrap();
         let err = load_host(&dir, &mut rng).unwrap_err().to_string();
         assert!(err.contains("don't match"), "{err}");
+
+        // An ML-KEM public key with a coefficient not reduced modulo q is refused, whoever's it is.
+        let path = dir.join("mlkem.pub");
+        let mut file = fs::read(&path).unwrap();
+        file[KEY_FILE_HEADER_LEN..][..2].fill(0xff);
+        fs::write(&path, file).unwrap();
+        for err in [
+            load_peer(&dir, None).unwrap_err(),
+            load_host(&dir, &mut rng).unwrap_err(),
+        ] {
+            let err = err.to_string();
+            assert!(err.contains("mlkem.pub"), "{err}");
+            assert!(err.contains("not a valid ML-KEM-1024 public key"), "{err}");
+        }
     }
 }

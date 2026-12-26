@@ -14,7 +14,9 @@ Which crate implements each, and why, is in [DEPENDENCIES.md](../../DEPENDENCIES
 | `MAC` | keyed BLAKE2s ([RFC 7693]) with a 16-byte output, as WireGuard's mac1 and mac2 | key 32 (mac1) or 16 (mac2's cookie), output 16 |
 | `KEYHASH` | unkeyed BLAKE2s with a 32-byte output | output 32 |
 
-A KEM has `Encaps(pk) -> (ct, ss)` and `Decaps(sk, ct) -> ss`. ML-KEM's implicit rejection means `Decaps` never fails: a tampered ciphertext gives a pseudorandom `ss`, and the exchange fails later at an AEAD check. That is the only way a KEM step fails.
+A KEM has `Encaps(pk) -> (ct, ss)` and `Decaps(sk, ct) -> ss`. ML-KEM's implicit rejection means `Decaps` never fails: a tampered ciphertext gives a pseudorandom `ss`, and the exchange fails later at an AEAD check.
+
+An ML-KEM public key MUST pass the encapsulation key check of [FIPS 203], section 7.2, before anything is encapsulated to it: every coefficient is reduced modulo q. Static keys are checked when they are loaded ([keys.md](keys.md)), and `mpk_e` when R receives it ([exchange.md](exchange.md)).
 
 `X25519(sk, pk)` MUST be rejected when its output is all zeros, the output for a low-order `pk`.
 

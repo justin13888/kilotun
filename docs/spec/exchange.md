@@ -43,7 +43,7 @@ offset  size  field
 
 The padding makes InitHello exactly as large as RespHello, so R never sends more than it receives. mac1 is keyed by R's peer ID. I keeps `sidi`, `xsk_e`, `msk_e` and `ck` as the pending exchange.
 
-R drops an InitHello whose padding isn't all zeros. It repeats I's steps, decapsulating `ct1` and `ct2` with its static secret keys in place of encapsulating, and opens `id`. If `id` doesn't open, or `pid_I` names no configured peer, R drops the message.
+R drops an InitHello whose padding isn't all zeros, or whose `mpk_e` fails the encapsulation key check of [FIPS 203], section 7.2: every coefficient must be reduced modulo q. Both checks come before any decapsulation. R then repeats I's steps, decapsulating `ct1` and `ct2` with its static secret keys in place of encapsulating, and opens `id`. If `id` doesn't open, or `pid_I` names no configured peer, R drops the message.
 
 ## RespHello
 
@@ -138,3 +138,5 @@ These are what the [formal model](../model/README.md) checks.
 - **Authentication.** Each side proves it holds both of its static secret keys by deriving a key from shared secrets encapsulated to them: R with `auth`, I with `conf`. Forging either needs both static secret keys of one peer, so a break of two families.
 - **Key-compromise impersonation.** An attacker holding R's static secret keys can send InitHello in I's name, but R's RespHello encapsulates to I's static keys, so it can't produce `conf` without I's static secret keys, and R installs nothing. The same holds the other way round.
 - **Identity hiding.** `pid_I` is sealed under a key only R's static keys give.
+
+[FIPS 203]: https://web.archive.org/web/20261209113052/https://csrc.nist.gov/pubs/fips/203/final

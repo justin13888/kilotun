@@ -26,6 +26,9 @@ pub enum ExchangeError {
     /// An X25519 public key of low order.
     #[error("low-order X25519 key")]
     LowOrder,
+    /// An ML-KEM public key that fails FIPS 203's encapsulation key check.
+    #[error("invalid ML-KEM public key")]
+    InvalidMlKemKey,
 }
 
 impl From<AeadError> for ExchangeError {
@@ -328,8 +331,8 @@ impl BiscuitKeys {
     }
 }
 
-/// R receives InitHello: opens `id`, finds the peer with `peers`, and answers with RespHello,
-/// holding nothing. Returns the initiator's peer ID and the reply.
+/// R receives InitHello: checks `mpk_e` before any decapsulation, opens `id`, finds the peer with
+/// `peers`, and answers with RespHello, holding nothing. Returns the initiator's peer ID and the reply.
 pub fn on_init_hello<'p>(
     pid_r: &PeerId,
     me: &StaticSecretKeys,
@@ -339,6 +342,9 @@ pub fn on_init_hello<'p>(
     msg: &InitHello,
     rng: &mut dyn Entropy,
 ) -> Result<(PeerId, RespHello), ExchangeError> {
+    if !MlKem1024::is_valid_public_key(&msg.mpk_e) {
+        return Err(ExchangeError::InvalidMlKemKey);
+    }
     let ss1 = MlKem1024::decapsulate(&me.mlkem, &msg.ct1);
     let ss2 = McEliece6688128::decapsulate(&me.mceliece, &msg.ct2);
     let (ck, id_key) = hello_chain(pid_r, sidi, msg, &ss1, &ss2);
@@ -612,6 +618,77 @@ pub(crate) mod tests {
             "the biscuit is bound to sidi"
         );
         let _ = base.resp;
+    }
+
+    /// An InitHello from I with an `mpk_e` that isn't reduced modulo q, sealed over that key as a
+    /// faulty or hostile I would, so nothing else about it is wrong.
+    fn hello_with_invalid_mpk_e(rng: &mut TestRng) -> (SessionId, InitHello) {
+        let [(i, _), (r, r_sk), _] = hosts();
+        let (state, mut hello) = start(&i.id, r, rng);
+        hello.mpk_e[..2].fill(0xff);
+        let ss1 = MlKem1024::decapsulate(&r_sk.mlkem, &hello.ct1);
+        let ss2 = McEliece6688128::decapsulate(&r_sk.mceliece, &hello.ct2);
+        let (_, id_key) = hello_chain(&r.id, state.sidi(), &hello, &ss1, &ss2);
+        crypto::seal(&id_key, &ZERO_NONCE, &i.id.0, &[], &mut hello.id);
+        (state.sidi(), hello)
+    }
+
+    #[test]
+    fn r_refuses_an_invalid_mpk_e_before_decapsulating() {
+        let mut rng = TestRng(8);
+        let mut biscuits = BiscuitKeys::new(&mut rng);
+        let [(i, _), (r, r_sk), _] = hosts();
+        let lookup = |pid: &PeerId| (pid == &i.id).then_some(i);
+        let (sidi, mut hello) = hello_with_invalid_mpk_e(&mut rng);
+        let res = on_init_hello(&r.id, r_sk, lookup, &mut biscuits, sidi, &hello, &mut rng);
+        assert_eq!(res.map(|_| ()), Err(ExchangeError::InvalidMlKemKey));
+        // Opening `id` needs both decapsulations; an `id` that can't open isn't reached.
+        hello.id[0] ^= 1;
+        let res = on_init_hello(&r.id, r_sk, lookup, &mut biscuits, sidi, &hello, &mut rng);
+        assert_eq!(res.map(|_| ()), Err(ExchangeError::InvalidMlKemKey));
+    }
+
+    #[test]
+    fn the_responder_counts_an_invalid_mpk_e_as_a_drop_and_sends_nothing() {
+        use std::net::SocketAddr;
+        use std::time::Instant;
+
+        use crate::machine::{
+            Identity, Input, Machine as _, Output, Path, Responder, ResponderConfig, Timers,
+        };
+        use crate::open_port::DropReason;
+
+        let mut rng = TestRng(9);
+        let [(i, _), (r, r_sk), _] = hosts();
+        let from = SocketAddr::from(([10, 0, 0, 1], 40001));
+        let secret = StaticSecretKeys {
+            mlkem: crate::keys::mlkem_seed(r_sk.mlkem.0.expose()),
+            mceliece: crate::kem::McElieceSecretKey::from_bytes(Box::new(*r_sk.mceliece.expose())),
+        };
+        let config = ResponderConfig {
+            identity: Identity {
+                public: r.clone(),
+                secret,
+            },
+            peers: vec![(i.clone(), from.ip())],
+            timers: Timers::default(),
+        };
+        let now = Instant::now();
+        let mut machine = Responder::start(config, now, &mut rng, &mut Vec::new());
+        let (sidi, hello) = hello_with_invalid_mpk_e(&mut rng);
+        let mut out = Vec::new();
+        for bytes in crate::wire::encode(&hello, sidi, &crate::wire::mac1_key(&r.id), None) {
+            let input = Input::Datagram {
+                path: Path::Tunnel,
+                from,
+                bytes: &bytes,
+            };
+            machine.handle(now, input, &mut rng, &mut out);
+        }
+        assert!(
+            matches!(out[..], [Output::Dropped(DropReason::BadAead)]),
+            "{out:?}"
+        );
     }
 
     #[test]
