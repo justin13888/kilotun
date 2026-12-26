@@ -76,7 +76,7 @@ R installs before it sends Ack, and I only after it receives one, so I is never 
 
 The initiator sets WireGuard's persistent keepalive for its peer to 25 s, and watches WireGuard's last handshake for it. With that keepalive, a session that is up has a handshake at least every `REKEY_AFTER_TIME` plus a few retries, so a handshake older than `DESYNC_AFTER` means handshakes are failing. Then:
 
-1. If it holds `unacked`, it installs `unacked` in place of `current` and waits `FALLBACK_WAIT`. A handshake in that time means R was ahead; `unacked` becomes `current`. If that install fails, it doesn't wait: it goes to recovery after the backoff.
+1. If it holds `unacked`, it installs `unacked` in place of `current` and waits `FALLBACK_WAIT`. A handshake in that time means R was ahead; `unacked` becomes `current`. If that install fails, it doesn't wait: it goes to recovery after the backoff already running, or a new one if none is.
 2. Otherwise, or if that fails, it reinstalls `current`, so a late handshake still has a chance, and starts an exchange on the recovery path.
 
 A failed in-tunnel exchange also starts recovery ([above](#initiator)), so a restarted R is usually found at the next epoch, sooner than `DESYNC_AFTER`.

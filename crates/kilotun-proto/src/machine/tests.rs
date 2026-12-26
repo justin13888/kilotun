@@ -561,6 +561,29 @@ fn a_fallback_is_tried_again_until_the_network_is_back() {
 }
 
 #[test]
+fn a_fallback_that_cannot_be_installed_keeps_the_backoff_running() {
+    let mut w = lost_ack_without_recovery();
+    w.i_failing = u32::MAX;
+    w.notes.clear();
+    let started = |n: &&Note| matches!(n, Note::ExchangeStarted(Path::Recovery));
+    let mut starts = Vec::new();
+    while starts.len() < 9 {
+        w.run_for(Duration::from_millis(100));
+        if w.notes.iter().filter(started).count() > starts.len() {
+            starts.push(w.elapsed().as_millis());
+        }
+    }
+    assert!(w.failed.len() >= 6, "{:?}", w.failed);
+    // Each abandoned exchange doubles the backoff once, whether or not a fallback then fails.
+    let timeout = w.timers.exchange_timeout.as_millis();
+    let backoffs: Vec<_> = starts
+        .windows(2)
+        .map(|s| (s[1] - s[0] - timeout) / 1000)
+        .collect();
+    assert_eq!(backoffs, [1, 2, 4, 8, 16, 32, 60, 60]);
+}
+
+#[test]
 fn a_working_tunnel_never_falls_back() {
     let mut w = World::new(Timers::default());
     w.until_up(secs(5));

@@ -278,7 +278,11 @@ impl Initiator {
                 self.backoff = self.timers().recovery_backoff_initial;
             }
             // `current` stays, and so does `unacked`, which R may hold. A handshake now would
-            // say nothing about `unacked`, so a fallback ends here too.
+            // say nothing about `unacked`, so a fallback ends here too. It keeps the backoff of
+            // the exchange abandoned before it, if there is one.
+            Mode::Fallback {
+                since, recover_at, ..
+            } if !installed && recover_at > since => self.mode = Mode::Recover { at: recover_at },
             Mode::Installing | Mode::Fallback { .. } if !installed => self.back_off(now),
             _ => {}
         }
