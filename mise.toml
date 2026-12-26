@@ -1,4 +1,5 @@
-# Tools and tasks for kilotun. Hooks, CI and a human run the same `mise run <task>`.
+# Tools and tasks for kilotun. Hooks and a human run `mise run <task>`; so does CI, except where
+# vibe-check.toml runs the same tool with the same flags itself.
 #
 # Rust itself comes from rustup via rust-toolchain.toml, not mise. Every tool here is a prebuilt
 # binary pinned to an exact version and locked by checksum in mise.lock.
@@ -152,7 +153,7 @@ exit "$bad"
 '''
 
 [tasks."ci:light"]
-description = "What every pull request and push to master runs"
+description = "What vibe-check runs in CI, except the tests, docs and MSRV build"
 run = [
   "mise run lint",
   "mise run deny",
@@ -162,7 +163,7 @@ run = [
 ]
 
 [tasks."ci:full"]
-description = "Everything the full CI tier runs, except `unit`, which installs into the system"
+description = "Everything CI runs on a pull request, except `unit`, which installs into the system"
 run = [
   "mise run ci:light",
   "mise run clippy",

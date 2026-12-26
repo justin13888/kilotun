@@ -1,6 +1,7 @@
-# vibe-check configuration: what ci.yml's `title` and `light` jobs and its clippy, test, doc and
-# msrv jobs check, running beside them as a trial (#16). The formal models, end-to-end tests,
-# fuzzing and the systemd unit stay in ci.yml. Every key is documented by `vibe-check schema`.
+# vibe-check configuration: every check CI runs but the formal models, end-to-end tests, fuzzing
+# and the systemd unit, which ci.yml runs as jobs of their own. The hooks and `mise run` tasks run
+# the same checks locally, so a change to one here changes its task in mise.toml or step in hk.pkl
+# too. Every key is documented by `vibe-check schema`.
 version = 1
 
 [rust]
@@ -72,5 +73,5 @@ command = ["bash", "-c", '[[ -z ${PR_TITLE:-} ]] || hk run commit-msg <(echo "$P
 pass = ["PR_TITLE"]
 
 [baseline]
-# As in ci.yml, an advisory fails whether or not the pull request brought it in.
+# An advisory fails whether or not the pull request brought it in.
 "rust.advisories" = false
