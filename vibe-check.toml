@@ -36,20 +36,11 @@ group = "cargo"
 # Workspaces of their own, which only need their advisories checked (`mise run deny`).
 [[repo.command]]
 name = "advisories-fuzz"
-command = ["cargo", "deny", "--manifest-path", "fuzz/Cargo.toml", "--config", "deny.toml", "check", "advisories"]
+command = ["mise", "run", "deny:advisories", "fuzz"]
 
 [[repo.command]]
 name = "advisories-bench"
-command = [
-  "cargo",
-  "deny",
-  "--manifest-path",
-  "scripts/bench/primitives/Cargo.toml",
-  "--config",
-  "deny.toml",
-  "check",
-  "advisories",
-]
+command = ["mise", "run", "deny:advisories", "scripts/bench/primitives"]
 
 [[repo.command]]
 name = "vet"
