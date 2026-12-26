@@ -77,6 +77,8 @@ struct World {
     session: Option<[u8; 32]>,
     last_handshake: Option<Instant>,
     recovery_up: bool,
+    /// Whether WireGuard's own handshakes get through.
+    handshakes_up: bool,
     /// Returns true to lose a datagram.
     filter: Filter,
     queue: VecDeque<Packet>,
@@ -130,6 +132,7 @@ impl World {
             session: None,
             last_handshake: None,
             recovery_up: true,
+            handshakes_up: true,
             filter: Box::new(|_| false),
             queue: VecDeque::new(),
             allowed: HashSet::new(),
@@ -330,7 +333,7 @@ impl World {
 
     /// One second of WireGuard: a handshake if both ends hold the same PSK and it's due.
     fn wireguard(&mut self) {
-        if self.wg_i == self.wg_r {
+        if self.wg_i == self.wg_r && self.handshakes_up {
             let due = self.session != Some(self.wg_i)
                 || self
                     .last_handshake
@@ -502,6 +505,121 @@ fn a_lost_ack_with_the_default_timers_recovers_through_a_timeout() {
     let took = w.until_up(secs(60));
     assert!(w.notes.contains(&Note::ExchangeFailed(Path::Tunnel)));
     assert!(took <= w.timers.exchange_timeout + secs(5));
+}
+
+/// A tunnel on the default timers whose first rotation loses every Ack, with the recovery path cut:
+/// R holds `unacked`, and only a fallback can find that out.
+fn lost_ack_without_recovery() -> World {
+    let mut w = World::new(Timers::default());
+    w.until_up(secs(5));
+    w.recovery_up = false;
+    w.filter = Box::new(|p| p.path == Path::Tunnel && p.kind() == Some(MessageType::Ack));
+    w.run_for(secs(125));
+    assert!(!w.up(), "R installed, I didn't");
+    w
+}
+
+#[test]
+fn a_lost_ack_is_found_without_the_recovery_path() {
+    let mut w = lost_ack_without_recovery();
+    let took = w.until_up(secs(120));
+    assert!(w.notes.contains(&Note::Fallback));
+    assert_eq!(w.r_installs.len(), 2, "no exchange since the lost Ack");
+    assert_eq!(w.i.epoch(), Some(w.r_installs[1].0));
+    let t = &w.timers;
+    assert!(took <= t.desync_after + t.fallback_wait);
+    // And it's steady again: the next rotation runs in the tunnel.
+    w.filter = Box::new(|_| false);
+    w.run_for(w.timers.epoch_interval + secs(5));
+    assert!(w.up());
+    assert_eq!(w.r_installs.len(), 3);
+}
+
+#[test]
+fn a_fallback_is_tried_again_until_the_network_is_back() {
+    let mut w = lost_ack_without_recovery();
+    let (current, unacked) = (w.r_installs[0].0, w.r_installs[1].0);
+    w.handshakes_up = false;
+    w.notes.clear();
+    w.run_for(secs(1000));
+    assert!(!w.up());
+    let tries = w.i_installs[1..].chunks(2);
+    assert!(tries.len() > 3, "{} fallbacks", tries.len());
+    for pair in tries {
+        assert_eq!(pair[0], unacked);
+        assert!(pair[1..].iter().all(|e| *e == current), "put back after");
+    }
+    // Exchanges of 30 s with backoffs of up to 60 s between, which the fallbacks don't shorten.
+    let started = |n: &&Note| matches!(n, Note::ExchangeStarted(Path::Recovery));
+    let recoveries = w.notes.iter().filter(started).count();
+    assert!((10..=15).contains(&recoveries), "{recoveries} recoveries");
+
+    w.handshakes_up = true;
+    let t = &w.timers;
+    w.until_up(t.recovery_backoff_max + t.exchange_timeout + secs(5));
+    assert_eq!(w.i.epoch(), Some(unacked));
+}
+
+#[test]
+fn a_fallback_that_cannot_be_installed_keeps_the_backoff_running() {
+    let mut w = lost_ack_without_recovery();
+    w.i_failing = u32::MAX;
+    w.notes.clear();
+    let started = |n: &&Note| matches!(n, Note::ExchangeStarted(Path::Recovery));
+    let mut starts = Vec::new();
+    while starts.len() < 9 {
+        w.run_for(Duration::from_millis(100));
+        if w.notes.iter().filter(started).count() > starts.len() {
+            starts.push(w.elapsed().as_millis());
+        }
+    }
+    assert!(w.failed.len() >= 6, "{:?}", w.failed);
+    // Each abandoned exchange doubles the backoff once, whether or not a fallback then fails.
+    let timeout = w.timers.exchange_timeout.as_millis();
+    let backoffs: Vec<_> = starts
+        .windows(2)
+        .map(|s| (s[1] - s[0] - timeout) / 1000)
+        .collect();
+    assert_eq!(backoffs, [1, 2, 4, 8, 16, 32, 60, 60]);
+}
+
+#[test]
+fn a_working_tunnel_never_falls_back() {
+    let mut w = World::new(Timers::default());
+    w.until_up(secs(5));
+    w.recovery_up = false;
+    // R never gets `unacked`, so `current` keeps working while every exchange fails.
+    w.filter = Box::new(|p| p.kind() == Some(MessageType::InitConf));
+    w.run_for(secs(1000));
+    assert!(w.up());
+    assert!(w.notes.contains(&Note::ExchangeFailed(Path::Recovery)));
+    assert!(!w.notes.contains(&Note::Fallback));
+}
+
+#[test]
+fn an_exchange_abandoned_during_a_fallback_leaves_it_running() {
+    // The rotation at 120 s times out at 165 s, just after the desync check at 160 s.
+    let timers = Timers {
+        exchange_timeout: secs(45),
+        ..Timers::default()
+    };
+    let mut w = World::new(timers);
+    w.until_up(secs(5));
+    w.filter = Box::new(|p| p.path == Path::Tunnel && p.kind() == Some(MessageType::Ack));
+    w.run_for(secs(125));
+    w.handshakes_up = false;
+    w.notes.clear();
+    while !w.notes.contains(&Note::ExchangeFailed(Path::Tunnel)) {
+        w.run_for(secs(1));
+    }
+    assert_eq!(
+        w.notes,
+        [Note::Fallback, Note::ExchangeFailed(Path::Tunnel)]
+    );
+    w.handshakes_up = true;
+    w.until_up(secs(3));
+    assert_eq!(w.i.epoch(), Some(w.r_installs[1].0));
+    assert_eq!(w.r_installs.len(), 2, "no recovery was needed");
 }
 
 #[test]
