@@ -94,7 +94,7 @@ offset  size  field
 
 mac1 is keyed by R's peer ID. I holds `psk` as unacknowledged ([state-machine.md](state-machine.md)).
 
-R opens the biscuit, which gives `pid_I`, the `ck` it sealed and its number, and checks the number against replay ([below](#the-biscuit)). It recomputes `ck = mix(ck, "biscuit", biscuit)`, then `auth`, which is deterministic, and its mix, and checks `conf`. A valid `conf` proves the sender decapsulated `ct4` and `ct5`, so it holds both of I's static secret keys. R then derives `psk` and `epoch_id` as I did, installs `psk` as I's PSK, and sends Ack.
+R opens the biscuit, which gives `pid_I`, the `ck` it sealed and its number, and checks the number against replay ([below](#the-biscuit)). It recomputes `ck = mix(ck, "biscuit", biscuit)`, then `auth`, which is deterministic, and its mix, and checks `conf`. A valid `conf` proves the sender decapsulated `ct4` and `ct5`, so it holds both of I's static secret keys. R then derives `psk` and `epoch_id` as I did, installs `psk` as I's PSK, and sends Ack once it is installed.
 
 ## Ack
 
@@ -109,7 +109,7 @@ offset  size  field
 0       16    ack       R's acknowledgement tag
 ```
 
-mac1 is keyed by I's peer ID; mac2 is all zeros. I checks `ack` with the same key and installs `psk`. Ack carries no secret and changes nothing at R, so R sends it again for every valid copy of the same InitConf.
+mac1 is keyed by I's peer ID; mac2 is all zeros. I checks `ack` with the same key and installs `psk`. Ack carries no secret and changes nothing at R, so R sends it again for every valid copy of the same InitConf, as long as that `psk` is installed.
 
 `epoch_id` names the epoch on both ends without going on the wire. The health socket reports it, so a monitor can see the two ends agree.
 
@@ -127,7 +127,7 @@ It is 88 bytes: the 8-byte number, the sealed 32-byte `pid_I` and 32-byte `ck`, 
 
 - **Key.** `bk` is 32 random bytes, replaced every `BISCUIT_KEY_LIFETIME` ([state-machine.md](state-machine.md#timers)). R keeps the previous key too, and tries both when opening. Both start fresh and random when R starts, so no biscuit outlives a restart.
 - **Nonce.** The counter never repeats while R runs, and a restart brings a new key, so no nonce repeats under one key.
-- **Replay.** R keeps, for each authenticated peer, the number of the last biscuit it accepted. An InitConf whose biscuit number is lower is dropped. One whose number is equal is a retransmission: R sends the same Ack again, if the PSK it installed then is still current, and changes nothing. Only a higher number installs a PSK.
+- **Replay.** R keeps, for each authenticated peer, the number of the last biscuit it accepted. An InitConf whose biscuit number is lower is dropped. One whose number is equal is a retransmission: if its PSK is installed, R sends the same Ack again and changes nothing; if that install failed, R tries it again, and sends Ack only if it works. Only a higher number installs a new PSK.
 
 ## Properties
 

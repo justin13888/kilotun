@@ -84,6 +84,13 @@ struct World {
     allowed: HashSet<[u8; 32]>,
     i_installs: Vec<EpochId>,
     r_installs: Vec<(EpochId, bool)>,
+    /// How many of each end's next installs fail, leaving its WireGuard as it was.
+    i_failing: u32,
+    r_failing: u32,
+    /// Every install that failed.
+    failed: Vec<(To, EpochId)>,
+    /// Every Ack R sent.
+    acks: usize,
     notes: Vec<Note>,
     drops: Vec<(To, DropReason)>,
     /// Every datagram delivered to R, for replay.
@@ -128,6 +135,10 @@ impl World {
             allowed: HashSet::new(),
             i_installs: Vec::new(),
             r_installs: Vec::new(),
+            i_failing: 0,
+            r_failing: 0,
+            failed: Vec::new(),
+            acks: 0,
             notes: Vec::new(),
             drops: Vec::new(),
             seen_by_r: Vec::new(),
@@ -185,6 +196,32 @@ impl World {
         k
     }
 
+    /// Whether the next install on `side` works.
+    fn installs(&mut self, side: To) -> bool {
+        let failing = match side {
+            To::I => &mut self.i_failing,
+            To::R => &mut self.r_failing,
+        };
+        let installed = *failing == 0;
+        *failing = failing.saturating_sub(1);
+        installed
+    }
+
+    /// Tells `side` how its install went, and carries out what it answers.
+    fn report(&mut self, side: To, epoch_id: EpochId, installed: bool) {
+        let mut out = Vec::new();
+        let input = |other: usize| Input::InstallResult {
+            peer: hosts()[other].0.id,
+            epoch_id,
+            installed,
+        };
+        match side {
+            To::I => self.i.handle(self.now, input(1), &mut self.rng, &mut out),
+            To::R => self.r.handle(self.now, input(0), &mut self.rng, &mut out),
+        }
+        self.apply(side, out);
+    }
+
     fn apply(&mut self, side: To, out: Vec<Output>) {
         for o in out {
             match o {
@@ -200,6 +237,14 @@ impl World {
                         "{side:?} sent on {path:?} to the wrong address"
                     );
                     assert!(datagram.len() <= crate::wire::MAX_DATAGRAM);
+                    if datagram[0] == MessageType::Ack as u8 {
+                        self.acks += 1;
+                        assert_eq!(
+                            self.r.epoch(&hosts()[0].0.id),
+                            self.r_installs.last().map(|(e, _)| *e),
+                            "R Acks only what its WireGuard holds"
+                        );
+                    }
                     self.queue.push_back(Packet {
                         to: to_side,
                         path,
@@ -214,10 +259,17 @@ impl World {
                     ..
                 } => {
                     let k = *psk.0.expose();
+                    if side == To::I {
+                        assert!(self.allowed.contains(&k), "I installed a PSK R never had");
+                        assert!(!reset_peer, "only R resets the peer");
+                    }
+                    if !self.installs(side) {
+                        self.failed.push((side, epoch_id));
+                        self.report(side, epoch_id, false);
+                        continue;
+                    }
                     match side {
                         To::I => {
-                            assert!(self.allowed.contains(&k), "I installed a PSK R never had");
-                            assert!(!reset_peer, "only R resets the peer");
                             self.wg_i = k;
                             self.i_installed_at = self.now;
                             self.i_installs.push(epoch_id);
@@ -228,6 +280,7 @@ impl World {
                             self.r_installs.push((epoch_id, reset_peer));
                         }
                     }
+                    self.report(side, epoch_id, true);
                 }
                 Output::Dark { .. } => {
                     let k = self.dark();
@@ -449,6 +502,79 @@ fn a_lost_ack_with_the_default_timers_recovers_through_a_timeout() {
     let took = w.until_up(secs(60));
     assert!(w.notes.contains(&Note::ExchangeFailed(Path::Tunnel)));
     assert!(took <= w.timers.exchange_timeout + secs(5));
+}
+
+#[test]
+fn a_failed_install_at_the_responder_is_never_acked() {
+    let mut w = World::new(Timers::default());
+    w.until_up(secs(5));
+    let (epoch, acks) = (w.i.epoch(), w.acks);
+    w.r_failing = u32::MAX;
+    w.run_for(secs(140));
+    // InitConf went out several times for one biscuit, and each copy tried the install again.
+    assert!(w.failed.len() > 2, "{:?}", w.failed);
+    assert!(w.failed.iter().all(|f| *f == w.failed[0]));
+    assert_eq!(w.acks, acks);
+    assert_eq!(w.i.epoch(), epoch, "I keeps the epoch R still has");
+    assert!(w.up(), "and the tunnel keeps working on it");
+
+    w.r_failing = 0;
+    w.until_up(secs(60));
+    w.run_for(secs(60));
+    assert!(w.up());
+    assert_ne!(w.i.epoch(), epoch);
+}
+
+#[test]
+fn a_retransmitted_init_conf_retries_a_failed_install() {
+    let mut w = World::new(Timers::default());
+    w.r_failing = 1;
+    w.until_up(secs(10));
+    let started = |n: &&Note| matches!(n, Note::ExchangeStarted(_));
+    assert_eq!(w.notes.iter().filter(started).count(), 1);
+    assert_eq!(w.failed, [(To::R, w.r_installs[0].0)]);
+    assert_eq!(w.i.epoch(), Some(w.r_installs[0].0));
+}
+
+#[test]
+fn a_failed_install_at_the_initiator_recovers_with_backoff() {
+    let mut w = World::new(Timers::default());
+    w.until_up(secs(5));
+    let epoch = w.i.epoch();
+    w.i_failing = u32::MAX;
+    w.run_for(secs(420));
+    assert_eq!(w.i.epoch(), epoch, "nothing adopted that isn't installed");
+    // Backoffs of 1, 2, 4, ... 60 s from the first rotation, 300 s ago.
+    let tries = w.failed.len();
+    assert!((6..=14).contains(&tries), "{tries} installs in 300 s");
+
+    w.i_failing = 0;
+    w.until_up(w.timers.recovery_backoff_max + secs(5));
+    assert_ne!(w.i.epoch(), epoch);
+}
+
+#[test]
+fn a_fallback_that_cannot_be_installed_goes_to_recovery() {
+    // As in the lost Ack test above: I is still waiting for the Ack when it falls back.
+    let timers = Timers {
+        exchange_timeout: secs(600),
+        ..Timers::default()
+    };
+    let mut w = World::new(timers);
+    w.until_up(secs(5));
+    let first = w.i.epoch();
+    w.filter = Box::new(|p| p.path == Path::Tunnel && p.kind() == Some(MessageType::Ack));
+    w.run_for(secs(125));
+    let unacked = w.r_installs.last().unwrap().0;
+    w.i_failing = 1;
+    while w.failed.is_empty() {
+        w.run_for(secs(1));
+    }
+    assert_eq!(w.failed, [(To::I, unacked)]);
+    assert_eq!(w.i.epoch(), first, "`unacked` isn't adopted");
+    let took = w.until_up(secs(10));
+    assert!(took < w.timers.fallback_wait);
+    assert!(w.r_installs.last().unwrap().1, "over the recovery path");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! [`Core`] is everything but the I/O, generic over [`DataPlane`], so tests drive it against a
 //! fake WireGuard. [`run`] is the I/O around it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,8 @@ struct PeerState {
     wg: WgPeer,
     settings: PeerSettings,
     added: bool,
+    /// The last install failed, so WireGuard may hold the old peer, the new one or none.
+    unsure: bool,
     dark: bool,
     epoch: u64,
     epoch_id: Option<EpochId>,
@@ -150,6 +152,7 @@ impl<D: DataPlane> Core<D> {
                     keepalive: (role == Role::Initiator).then_some(KEEPALIVE),
                 },
                 added: false,
+                unsure: false,
                 dark: true,
                 epoch: 0,
                 epoch_id: None,
@@ -266,23 +269,29 @@ impl<D: DataPlane> Core<D> {
 
     fn install(&mut self, i: usize, psk: &Psk, reset: bool, now: Instant) -> Result<(), D::Error> {
         let p = &mut self.peers[i];
-        if !p.added {
-            self.dataplane.set_peer(p.wg, &p.settings, psk)?;
-            p.added = true;
-        } else if reset {
+        // After a failure the whole peer is set again, which also adds one that went missing.
+        let unsure = std::mem::replace(&mut p.unsure, true);
+        if p.added && reset {
             self.dataplane.reset_peer(p.wg, &p.settings, psk)?;
             p.stamp = None;
             p.handshake_seen = None;
+        } else if !p.added || unsure {
+            self.dataplane.set_peer(p.wg, &p.settings, psk)?;
+            p.added = true;
         } else {
             self.dataplane.set_psk(p.wg, psk)?;
         }
+        p.unsure = false;
         p.psk_changed_at = now;
         Ok(())
     }
 
+    /// Carries out a machine's outputs, and whatever it answers to the installs among them, and
+    /// returns the datagrams to send.
     fn apply(&mut self, out: Vec<Output>, now: Instant, rng: &mut dyn Entropy) -> Vec<Send> {
         let mut sends = Vec::new();
-        for o in out {
+        let mut queue = VecDeque::from(out);
+        while let Some(o) = queue.pop_front() {
             match o {
                 Output::Send { path, to, datagram } => sends.push(Send { path, to, datagram }),
                 Output::Install {
@@ -294,15 +303,21 @@ impl<D: DataPlane> Core<D> {
                     let Some(i) = self.peers.iter().position(|p| p.id == peer) else {
                         continue;
                     };
-                    if let Err(e) = self.install(i, &psk, reset_peer, now) {
-                        log!(
-                            Error,
-                            "install_failed peer={} error=\"{e}\"",
-                            self.peers[i].name
-                        );
+                    let result = self.install(i, &psk, reset_peer, now);
+                    // The machine Acks, or adopts the epoch, only on hearing it's installed.
+                    let input = Input::InstallResult {
+                        peer,
+                        epoch_id,
+                        installed: result.is_ok(),
+                    };
+                    let mut answers = Vec::new();
+                    self.machine.handle(now, input, rng, &mut answers);
+                    queue.extend(answers);
+                    let p = &mut self.peers[i];
+                    if let Err(e) = result {
+                        log!(Error, "install_failed peer={} error=\"{e}\"", p.name);
                         continue;
                     }
-                    let p = &mut self.peers[i];
                     p.dark = false;
                     p.epoch += 1;
                     p.epoch_id = Some(epoch_id);
@@ -719,6 +734,10 @@ mod tests {
         session: Option<[u8; 32]>,
         handshakes: i64,
         stamp: [i64; 2],
+        /// How many of each end's next peer or PSK changes fail.
+        failing: [u32; 2],
+        /// The last operation each end asked for, failed or not.
+        last: [&'static str; 2],
     }
 
     impl Wg {
@@ -729,26 +748,39 @@ mod tests {
 
     struct FakeDp(usize, Rc<RefCell<Wg>>);
 
+    impl FakeDp {
+        fn set(&mut self, op: &'static str, psk: &Psk) -> Result<(), std::io::Error> {
+            let mut wg = self.1.borrow_mut();
+            wg.last[self.0] = op;
+            if wg.failing[self.0] > 0 {
+                wg.failing[self.0] -= 1;
+                return Err(std::io::Error::other("injected"));
+            }
+            wg.psk[self.0] = Some(*psk.0.expose());
+            Ok(())
+        }
+    }
+
     impl DataPlane for FakeDp {
         type Error = std::io::Error;
         fn open(&mut self, _: &Secret<32>, _: Option<u16>) -> Result<(), Self::Error> {
             Ok(())
         }
         fn set_peer(&mut self, _: WgPeer, _: &PeerSettings, psk: &Psk) -> Result<(), Self::Error> {
-            self.set_psk(WgPeer([0; 32]), psk)
+            self.set("set_peer", psk)
         }
         fn set_psk(&mut self, _: WgPeer, psk: &Psk) -> Result<(), Self::Error> {
-            self.1.borrow_mut().psk[self.0] = Some(*psk.0.expose());
-            Ok(())
+            self.set("set_psk", psk)
         }
         fn reset_peer(
             &mut self,
-            w: WgPeer,
-            s: &PeerSettings,
+            _: WgPeer,
+            _: &PeerSettings,
             psk: &Psk,
         ) -> Result<(), Self::Error> {
+            self.set("reset_peer", psk)?;
             self.1.borrow_mut().stamp[self.0] = 0;
-            self.set_peer(w, s, psk)
+            Ok(())
         }
         fn status(&mut self, _: WgPeer) -> Result<PeerStatus, Self::Error> {
             let mut wg = self.1.borrow_mut();
@@ -960,5 +992,45 @@ allowed_ips = ["10.0.0.1/32"]
 
         p.i.stop(p.now, &mut p.rng);
         assert!(!p.wg.borrow().up(), "stopping goes dark");
+    }
+
+    #[test]
+    fn a_responder_that_cannot_install_leaves_both_ends_dark() {
+        let mut p = Pair::new();
+        p.wg.borrow_mut().failing[1] = u32::MAX;
+        p.run_for(Duration::from_secs(100));
+        let (hi, hr) = (p.i.health(p.now), p.r.health(p.now));
+        assert!(hr.peers[0].dark && hr.peers[0].epoch_id.is_none());
+        assert!(
+            hi.peers[0].dark && hi.peers[0].epoch_id.is_none(),
+            "no Ack, so the initiator must not think the epoch is live"
+        );
+
+        p.wg.borrow_mut().failing[1] = 0;
+        p.run_for(Duration::from_secs(100));
+        let (hi, hr) = (p.i.health(p.now), p.r.health(p.now));
+        assert!(!hi.peers[0].dark && p.wg.borrow().up());
+        assert_eq!(hi.peers[0].epoch_id, hr.peers[0].epoch_id);
+    }
+
+    #[test]
+    fn a_failed_rotation_is_retried_with_the_whole_peer() {
+        for end in [0, 1] {
+            let mut p = Pair::new();
+            p.run_for(Duration::from_secs(5));
+            p.wg.borrow_mut().failing[end] = 1;
+            while p.wg.borrow().failing[end] > 0 {
+                p.run_for(Duration::from_millis(100));
+            }
+            assert_eq!(p.wg.borrow().last[end], "set_psk");
+            assert_eq!(p.i.health(p.now).peers[0].epoch, 1, "not adopted yet");
+
+            p.run_for(Duration::from_secs(10));
+            let (hi, hr) = (p.i.health(p.now), p.r.health(p.now));
+            assert_eq!(p.wg.borrow().last[end], "set_peer");
+            assert_eq!(hi.peers[0].epoch, 2);
+            assert_eq!(hi.peers[0].epoch_id, hr.peers[0].epoch_id);
+            assert!(p.wg.borrow().up());
+        }
     }
 }

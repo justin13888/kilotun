@@ -62,11 +62,13 @@ No helper lemmas, oracles or extra restrictions are needed for the proofs. Two t
 
 ## The state machine
 
-[epochs.tla](epochs.tla) models [state-machine.md](../spec/state-machine.md) with each exchange abstracted to the fresh PSK it yields, the abstraction the exchange model justifies. TLC checks, for every behaviour with up to four faults (a lost datagram, either end restarting, the recovery path cut) on top of any reordering and duplication:
+[epochs.tla](epochs.tla) models [state-machine.md](../spec/state-machine.md) with each exchange abstracted to the fresh PSK it yields, the abstraction the exchange model justifies. TLC checks, for every behaviour with up to four faults (a lost datagram, either end restarting, an install failing at either end, the recovery path cut) on top of any reordering and duplication:
 
 - **NeverClassical**: every WireGuard session runs on a PSK some exchange produced;
-- **Agreement**: the initiator adopts only PSKs the responder installed, and its WireGuard holds only its current or unacknowledged PSK, or a dark one;
+- **Agreement**: the initiator adopts only PSKs the responder installed, and its WireGuard holds only its current or unacknowledged PSK, or a dark one, except that a failed install may leave an older exchanged PSK there until the recovery it starts completes;
 - **Recovers**: once the faults stop, the tunnel comes back and stays up with both ends on one PSK, with no human step.
+
+A failed install may leave WireGuard as it was, with the new PSK, or, at the responder during a recovery, without the peer; the responder sends no Ack for it and tries again on the next InitConf.
 
 Timeouts are modelled as firing only once an exchange can no longer complete, since they are far longer than a round trip; and retries into a cut recovery path are left out, since every one of them is lost.
 

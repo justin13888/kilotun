@@ -5,8 +5,8 @@
    exchange model (kilotun.pv) proves that abstraction sound. This one checks what is left: that
    the two ends never run a session on a PSK nobody exchanged, that I adopts only PSKs R
    installed, and that after any finite run of faults (lost, duplicated or reordered messages,
-   restarts of either end, an outage of the recovery path) the tunnel comes back with both ends
-   on the same PSK, with no human step. *)
+   restarts of either end, an install that fails, an outage of the recovery path) the tunnel comes
+   back with both ends on the same PSK, with no human step. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -183,6 +183,43 @@ RestartR ==
     /\ UNCHANGED <<iPsk, iCur, iUnacked, iEx, iPath, iEra, iMode, net, nextKey, installed,
                    recoveryUp>>
 
+\* R's install fails: no Ack, and m stays in flight, since I sends it again and R then tries again.
+\* The failure may leave WireGuard with the old PSK or the new one or, when the peer was being
+\* removed and re-added (a recovery), with no peer at all, which is as good as dark.
+InstallFailsR(m) ==
+    /\ Fault
+    /\ m.type = "conf" /\ Open(m.path) /\ m.rera = rEra /\ m.key \notin rUsed
+    /\ \/ /\ rPsk' \in {rPsk, m.key} /\ UNCHANGED session
+       \/ /\ m.path = "recovery" /\ rPsk' = DarkR /\ session' = None
+    /\ installed' = IF rPsk' = m.key THEN installed \cup {m.key} ELSE installed
+    /\ UNCHANGED <<rEra, rUsed, iPsk, iCur, iUnacked, iEx, iPath, iEra, iMode, net, nextKey,
+                   recoveryUp>>
+
+\* I's install fails on Ack: it adopts nothing, keeps iUnacked, which R holds, and recovers.
+InstallFailsI(m) ==
+    /\ Fault
+    /\ m.type = "ack" /\ iEx = "conf" /\ m.era = iEra /\ m.key = iUnacked /\ Open(m.path)
+    /\ iPsk' \in {iPsk, iUnacked} /\ iEx' = "idle" /\ iMode' = "recover"
+    /\ net' = net \ {m}
+    /\ UNCHANGED <<rPsk, rEra, rUsed, session, iCur, iUnacked, iPath, iEra, nextKey, installed,
+                   recoveryUp>>
+
+\* I's install of iUnacked fails when falling back: it recovers without waiting.
+FallbackFailsI ==
+    /\ Fault
+    /\ iMode = "steady" /\ iCur # None /\ session = None /\ iPsk # rPsk /\ iUnacked # None
+    /\ iPsk' \in {iPsk, iUnacked} /\ iMode' = "recover"
+    /\ UNCHANGED <<rPsk, rEra, rUsed, session, iCur, iUnacked, iEx, iPath, iEra, net, nextKey,
+                   installed, recoveryUp>>
+
+\* I's install of iCur fails when a fallback ends: it recovers all the same.
+RestoreFailsI ==
+    /\ Fault
+    /\ iMode = "fallback" /\ session = None /\ iPsk # rPsk
+    /\ iMode' = "recover"
+    /\ UNCHANGED <<rPsk, rEra, rUsed, session, iPsk, iCur, iUnacked, iEx, iPath, iEra, net,
+                   nextKey, installed, recoveryUp>>
+
 \* I restarts: dark, nothing remembered, recovery at once.
 RestartI ==
     /\ Fault
@@ -205,8 +242,9 @@ RestoreRecovery ==
 
 Next ==
     \/ Handshake \/ StartRotation \/ StartRecovery \/ Timeout \/ Desync \/ FallbackFailed
-    \/ RestoreRecovery \/ RestartR \/ RestartI \/ CutRecovery
-    \/ \E m \in net : OnResp(m) \/ OnAck(m) \/ OnHello(m) \/ OnConf(m) \/ Lose(m)
+    \/ RestoreRecovery \/ RestartR \/ RestartI \/ CutRecovery \/ FallbackFailsI \/ RestoreFailsI
+    \/ \E m \in net : \/ OnResp(m) \/ OnAck(m) \/ OnHello(m) \/ OnConf(m) \/ Lose(m)
+                      \/ InstallFailsR(m) \/ InstallFailsI(m)
 
 \* Fairness: the daemons' own steps and delivery on an open path happen eventually. Faults and
 \* routine rotation need not.
@@ -231,9 +269,11 @@ TypeOK ==
 NeverClassical == session # None => session \in installed
 
 \* I adopts only PSKs R installed, and WireGuard holds only I's current or unacked PSK, or dark.
+\* A failed install leaves an older PSK from an exchange there until the recovery it starts ends.
 Agreement ==
     /\ iCur # None => iCur \in installed
-    /\ iPsk \in {iCur, iUnacked, DarkI}
+    /\ \/ iPsk \in {iCur, iUnacked, DarkI}
+       \/ iMode = "recover" /\ faults > 0 /\ iPsk < nextKey
 
 \* Once faults stop, the tunnel comes back and stays up, both ends on one PSK.
 Recovers == <>[](session # None /\ iCur = rPsk /\ iMode = "steady")

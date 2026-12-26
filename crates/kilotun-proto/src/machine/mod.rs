@@ -57,6 +57,16 @@ pub enum Input<'a> {
         /// Time since the last handshake.
         age: Option<Duration>,
     },
+    /// Whether an [`Output::Install`] reached WireGuard. The caller reports one for each, before
+    /// any other input: R sends its Ack, and I adopts the epoch, only once the PSK is in.
+    InstallResult {
+        /// The peer.
+        peer: PeerId,
+        /// The epoch the install was for.
+        epoch_id: EpochId,
+        /// False if the install failed, whatever that left in WireGuard.
+        installed: bool,
+    },
     /// A deadline passed.
     Tick,
 }
@@ -73,7 +83,7 @@ pub enum Output {
         /// The datagram, at most [`crate::wire::MAX_DATAGRAM`] bytes.
         datagram: Vec<u8>,
     },
-    /// Install a PSK for a peer in WireGuard.
+    /// Install a PSK for a peer in WireGuard, and answer with [`Input::InstallResult`].
     Install {
         /// The peer.
         peer: PeerId,
