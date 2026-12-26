@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build ProVerif from its pinned source release into PREFIX/bin (default: target/tools).
-# Needs OCaml with ocamlfind and ocamlbuild; on Ubuntu 24.04:
-#   apt-get install ocaml-nox ocaml-findlib ocamlbuild
+# Needs OCaml with ocamlfind and ocamlbuild; on Ubuntu 26.04:
+#   apt-get install ocaml ocaml-findlib ocamlbuild
 # opam's package pulls in GTK for the interactive simulator, which kilotun doesn't use.
 set -euo pipefail
 

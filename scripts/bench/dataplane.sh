@@ -43,9 +43,10 @@ OUT=${OUT:-$repo/target/bench/dataplane/$(date -u +%Y%m%dT%H%M%SZ)}
 # commit through the Go module proxy, which the Go checksum database verifies.
 GOTATUN_VERSION=0.11.0
 BORINGTUN_VERSION=0.7.1
-# wireguard-go tags lack the "v" Go modules need, so it is pinned by the commit tag 0.0.20250522 names.
-WIREGUARD_GO_VERSION=f333402bd9cbe0f3eeb02507bd14e23d7d639280
-GO_VERSION=1.27.4
+# wireguard-go tags lack the "v" Go modules need, so it is pinned by commit: this one, of
+# 2026-10-24, is newer than its last tag, 0.0.20250522.
+WIREGUARD_GO_VERSION=b3bc704ef0ee21a36298601a9e1e5ff90377ac52
+GO_VERSION=1.27.5
 
 tools() {
   mkdir -p "$TOOLS"

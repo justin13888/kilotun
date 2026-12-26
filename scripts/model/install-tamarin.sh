@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install Tamarin and the Maude it runs on into PREFIX (default: target/tools): pinned release
 # binaries, each checked against its SHA-256. Linux x86_64 only. Tamarin needs libgmp, libffi and
-# zlib at run time; on Ubuntu 24.04: apt-get install libgmp10 libffi8 zlib1g
+# zlib at run time; on Ubuntu 26.04: apt-get install libgmp10 libffi8 zlib1g
 set -euo pipefail
 
 TAMARIN_VERSION=1.12.0

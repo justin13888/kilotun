@@ -11,17 +11,17 @@ lockfile = true
 
 [tools]
 # Hooks and the commit convention
-hk = "2.16.0"
-pkl = "0.33.1"
+hk = "2.18.0"
+pkl = "0.33.2"
 # Cargo subcommands
 cargo-deny = "0.22.3"
-"github:mozilla/cargo-vet" = "0.10.4"
-"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
+"github:mozilla/cargo-vet" = "0.10.5"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 "github:taiki-e/cargo-hack" = "0.6.48"
 # Fuzzing, on a nightly toolchain (fuzz/)
 "cargo:cargo-fuzz" = "0.13.2"
 # The state machine model checker, TLC, runs on the JVM
-java = "temurin-21.0.13+9.0.LTS"
+java = "temurin-25.0.5.1+2.0.LTS"
 # Linters
 taplo = "0.10.0"
 typos = "1.53.0"

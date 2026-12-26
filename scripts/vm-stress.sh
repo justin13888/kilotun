@@ -38,17 +38,17 @@ case $DURATION in
 esac
 
 # Cloud images, pinned by version and checksum.
-DEBIAN=20261209-2687
-UBUNTU=release-20261017
+DEBIAN=20261217-2695
+UBUNTU=release-20261213
 declare -A IMAGE_URL=(
   [debian-amd64]="https://cloud.debian.org/images/cloud/trixie/$DEBIAN/debian-13-generic-amd64-$DEBIAN.qcow2"
   [debian-arm64]="https://cloud.debian.org/images/cloud/trixie/$DEBIAN/debian-13-generic-arm64-$DEBIAN.qcow2"
   [ubuntu-amd64]="https://cloud-images.ubuntu.com/releases/noble/$UBUNTU/ubuntu-24.04-server-cloudimg-amd64.img"
 )
 declare -A IMAGE_SUM=(
-  [debian-amd64]="sha512:57c43b80ddfa1d097bbc97d4cade1b13e6804bbd292e529354a5abe492e43a4f9b215f38ec6229cd517621caa2970fba7905a3df5b7869de26faa42e5ad77795"
-  [debian-arm64]="sha512:926d2b1d837b0ea2fbca66cebf07344f3510762e18f3d0a21c7688cc9992a6f099d0a4e5cd6ad28c8e0a45cc40f6849e5c9f46a61c392199ecade94a27bc92fc"
-  [ubuntu-amd64]="sha256:04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94"
+  [debian-amd64]="sha512:9f1a8c1fbca490070086a4c815400a9e6da6815aabe14cc855f295177feb51b4d24eb88beeafcd8979231f7b0571b03cea264aa4a1c4eb8e18fcbcf8fb953c96"
+  [debian-arm64]="sha512:659b0c994ed75fc74aeeb1b199b25c584caac2128726546343165e9b5bf5598f838cd6ed72c0a8114498722b796bb5cb3b39fce2a7c435f7f431b3ba03b10a9d"
+  [ubuntu-amd64]="sha256:ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2"
 )
 
 # The responder is Debian 13 (kernel 6.12); the initiator Ubuntu 24.04 (6.8), or Debian 13 on
