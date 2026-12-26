@@ -35,10 +35,10 @@ mac2   = MAC(cookie, datagram[0 .. len - 16])       # all zeros when the sender 
 
 `cookie_secret` is 32 random bytes that R replaces every `COOKIE_SECRET_LIFETIME`. A valid mac2 proves the sender receives datagrams at its source address, so rate limits per address mean something.
 
-R requires a valid mac2 on InitHello and InitConf:
+R requires a valid mac2:
 
-- **on the recovery path, always**: no post-quantum work for an address that hasn't proved it is reachable;
-- **inside the tunnel, when under load**: when more than `LOAD_THRESHOLD` InitHello fragments arrived in the last second. Inside the tunnel WireGuard has already authenticated the source.
+- **on the recovery path, always, on InitHello and InitConf**: no post-quantum work for an address that hasn't proved it is reachable;
+- **inside the tunnel, on InitHello only, when under load**: when more than `LOAD_THRESHOLD` InitHello fragments arrived in the last second. Inside the tunnel WireGuard has already authenticated the source. InitConf never needs a cookie there: R handles it with symmetric cryptography alone, no KEM operation.
 
 A datagram with a valid mac1 but no valid mac2 where one is required gets a CookieReply if it is the first fragment of its message, and nothing otherwise, and nothing is buffered. CookieReplies are themselves rate-limited to `COOKIE_REPLY_RATE` per second in all, so a flood of valid-mac1 datagrams costs R one MAC each, plus at most that many 64-byte replies.
 
