@@ -81,7 +81,7 @@ run = [
 ]
 
 [tasks.vet]
-description = "Every crate in the graph is audited or comes from a trusted publisher"
+description = "Every crate in the graph is audited, comes from a trusted publisher, or is a listed exemption"
 run = "cargo vet --locked"
 
 [tasks.msrv]

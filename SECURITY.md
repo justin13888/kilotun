@@ -16,4 +16,4 @@ The README holds the reasons; these are the choices that aren't obvious from the
 - **The recovery path is hostile by assumption.** It can delay or drop the exchange, never complete it or learn the PSK; the listener is silent without a MAC and keeps no state before the initiator is authenticated ([The open port](README.md#the-open-port)).
 - **The OS clock is checked, not trusted.** Schedules run on the monotonic clock and wall time comes from NTS ([Time](README.md#time)).
 - **No negotiation.** A version number changes the whole suite at once ([Non-goals](README.md#non-goals)).
-- **Process and supply chain.** No root beyond `CAP_NET_ADMIN`, locked memory, no core dumps; audited crates under cargo-vet and cargo-deny ([Hardening](README.md#hardening)).
+- **Process and supply chain.** No root beyond `CAP_NET_ADMIN`, locked memory, no core dumps; every crate is vetted under cargo-vet or listed as an exemption, its review backlog, and passes cargo-deny. The key exchange's cryptographic crates are exemptions ([Hardening](README.md#hardening)).
