@@ -13,7 +13,7 @@ It's for a link between two hosts that must stay private against someone who rec
 - **Rosenpass**, the nearest existing tool, adds a post-quantum PSK to WireGuard but falls short in ways its configuration can't fix ([Rosenpass whitepaper][rosenpass]): authentication rests on Classic McEliece alone, and ephemeral keys on Kyber-512; its exchange needs its own UDP port, outside the tunnel; it leaves WireGuard's timestamp check on the OS clock, which its own paper calls open to state disruption; and peer config, health and recovery would still be glue around two programs.
 - **IPsec** (strongSwan with RFC 9370's multiple key exchanges) can carry hybrid keys, with a much larger code base and configuration surface than WireGuard plus one small daemon. It stays the fallback if this exchange can't be modelled.
 
-kilotun keeps WireGuard for packets, because it is small, fast and well studied, and puts everything else in one process with one config. It takes Rosenpass's ideas (a KEM-only exchange, static keys never sent, a stateless responder) and builds them from audited primitives.
+kilotun keeps WireGuard for packets, because it is small, fast and well studied, and puts everything else in one process with one config. It takes Rosenpass's ideas (a KEM-only exchange, static keys never sent, a stateless responder) and builds them from existing primitives, machine-checked where such an implementation exists ([Crates](#crates)).
 
 ## Requirements
 
@@ -158,7 +158,7 @@ The daemon takes its time from NTS ([RFC 8915][rfc-8915]), from several servers 
 - **Process.** No root: only `CAP_NET_ADMIN`, to set the PSK. A systemd sandbox and a seccomp filter limit what a bug can reach. Secrets sit in locked memory, so they never reach swap, and core dumps are off, so a crash writes none to disk.
 - **Static keys.** Revoking a peer is removing its static public keys from the config: its next exchange is refused and its current PSK dropped.
 - **Flows inside** keep their own authentication; kilotun adds a layer under them, it doesn't replace theirs.
-- **Supply chain.** Audited crates only ([Crates](#crates)), pinned by cargo-vet and cargo-deny; signed, reproducible release binaries. No independent review: the maintainer's audit is the only one ([Decisions](#decisions)).
+- **Supply chain.** Every crate is pinned, and cargo-vet requires each to be vetted or listed as an exemption, its review backlog; cargo-deny checks licences, advisories and sources. The key exchange's own crates are exemptions: libcrux is largely machine-checked, classic-mceliece-rust neither proved nor audited ([Crates](#crates)). Release binaries are signed and reproducible. No independent review: the maintainer's audit is the only one ([Decisions](#decisions)).
 
 ## Deployment
 
@@ -216,7 +216,7 @@ A TLA+ model of the epoch and recovery state machine, checked by TLC: no session
 
 ## Crates
 
-A crate review picks each crate, records its audit or verification, and pins it with cargo-vet and cargo-deny. The criteria, in order:
+A crate review picks each crate and records its audit or verification, or that it has none. cargo-vet then holds each version to an audit, a trusted publisher or a listed exemption, and cargo-deny checks licences, advisories and sources. The criteria, in order:
 
 1. a published audit or machine-checked proof of the exact code;
 2. constant-time claims, and zeroization of secrets;

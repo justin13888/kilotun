@@ -4,6 +4,7 @@
 //! default. Loading also reads and checks every key file the config names; a config that loads
 //! is one the daemon can run.
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
@@ -83,7 +84,7 @@ pub struct Config {
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NtsConfig {
-    /// Hostnames, each with an optional `:port` (4460 if none).
+    /// Hostnames, each with an optional `:port` (4460 if none); no host twice.
     pub servers: Vec<String>,
     /// How many must agree for the daemon to have a view of time.
     #[serde(default = "default_quorum")]
@@ -212,6 +213,16 @@ fn parse_prefix(s: &str) -> Result<(IpAddr, u8), ConfigError> {
     Ok((addr, len))
 }
 
+/// The host an `nts.servers` entry names, without its port and in one spelling, so that entries
+/// for the same host compare equal.
+fn nts_host(server: &str) -> String {
+    let host = match server.rsplit_once(':') {
+        Some((host, _)) if !host.contains(':') => host,
+        _ => server,
+    };
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
+}
+
 /// Whether `(net, len)` contains `ip`.
 fn covers((net, len): (IpAddr, u8), ip: IpAddr) -> bool {
     match (net, ip) {
@@ -264,6 +275,16 @@ impl Config {
         }
         if self.nts.servers.len() < self.nts.quorum as usize {
             return Err(invalid("nts.servers", "fewer servers than `nts.quorum`"));
+        }
+        // One host listed twice would count twice towards the quorum.
+        let mut hosts = HashSet::new();
+        for server in &self.nts.servers {
+            if !hosts.insert(nts_host(server)) {
+                return Err(invalid(
+                    "nts.servers",
+                    format!("`{server}` names a host already listed"),
+                ));
+            }
         }
         if self.peers.len() != 1 {
             return Err(invalid("peer", "exactly one `[[peer]]` is supported"));
@@ -421,5 +442,22 @@ allowed_ips = ["10.0.0.0/24"]
     fn quorum_needs_enough_servers() {
         let q = INITIATOR.replace("[nts]\n", "[nts]\nquorum = 3\n");
         assert_eq!(key_of(parse(&q).unwrap_err()), "nts.servers");
+    }
+
+    #[test]
+    fn one_nts_host_cannot_count_twice() {
+        for again in ["a.example", "A.Example", "a.example.", "a.example:4461"] {
+            let twice = INITIATOR.replace("b.example", again);
+            assert_eq!(key_of(parse(&twice).unwrap_err()), "nts.servers", "{again}");
+        }
+        let ports = INITIATOR.replace("a.example", "a.example:4460");
+        assert!(parse(&ports).is_ok());
+    }
+
+    #[test]
+    fn the_example_config_parses_and_pins_no_real_key() {
+        let example = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/kilotun.toml");
+        let c = parse(&std::fs::read_to_string(example).unwrap()).unwrap();
+        assert_eq!(c.peers[0].mceliece_sha256, Some("0".repeat(64)));
     }
 }

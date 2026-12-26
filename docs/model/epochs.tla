@@ -6,7 +6,8 @@
    the two ends never run a session on a PSK nobody exchanged, that I adopts only PSKs R
    installed, and that after any finite run of faults (lost, duplicated or reordered messages,
    restarts of either end, an install that fails, an outage of the recovery path) the tunnel comes
-   back with both ends on the same PSK, with no human step. *)
+   back with both ends on the same PSK, with no human step. An outage of the recovery path may never
+   end; the tunnel then still comes back wherever R holds I's current or unacked PSK. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
@@ -121,11 +122,11 @@ OnAck(m) ==
                    recoveryUp>>
 
 \* EXCHANGE_TIMEOUT. A failed in-tunnel exchange moves to the recovery path at once. iUnacked
-\* survives: R may hold it.
+\* survives: R may hold it. A fallback under way goes on.
 Timeout ==
     /\ iEx # "idle" /\ Stuck
     /\ iEx' = "idle"
-    /\ iMode' = "recover"
+    /\ iMode' = IF iMode = "fallback" THEN iMode ELSE "recover"
     /\ UNCHANGED <<rPsk, rEra, rUsed, session, iPsk, iCur, iUnacked, iPath, iEra, net, nextKey,
                    installed, faults, recoveryUp>>
 
@@ -135,6 +136,15 @@ Desync ==
     /\ IF iUnacked # None
          THEN iMode' = "fallback" /\ iPsk' = iUnacked
          ELSE iMode' = "recover" /\ UNCHANGED iPsk
+    /\ UNCHANGED <<rPsk, rEra, rUsed, session, iCur, iUnacked, iEx, iPath, iEra, net, nextKey,
+                   installed, faults, recoveryUp>>
+
+\* EXCHANGE_TIMEOUT again with handshakes still failing: try iUnacked before the next recovery. The
+\* exchange abandoned may be one StartRecovery leaves out, into a cut recovery path.
+FallBackAgain ==
+    /\ iMode = "recover" /\ iEx = "idle" /\ session = None /\ iPsk # rPsk
+    /\ iCur # None /\ iUnacked # None
+    /\ iMode' = "fallback" /\ iPsk' = iUnacked
     /\ UNCHANGED <<rPsk, rEra, rUsed, session, iCur, iUnacked, iEx, iPath, iEra, net, nextKey,
                    installed, faults, recoveryUp>>
 
@@ -207,7 +217,8 @@ InstallFailsI(m) ==
 \* I's install of iUnacked fails when falling back: it recovers without waiting.
 FallbackFailsI ==
     /\ Fault
-    /\ iMode = "steady" /\ iCur # None /\ session = None /\ iPsk # rPsk /\ iUnacked # None
+    /\ iMode = "steady" \/ (iMode = "recover" /\ iEx = "idle")
+    /\ iCur # None /\ session = None /\ iPsk # rPsk /\ iUnacked # None
     /\ iPsk' \in {iPsk, iUnacked} /\ iMode' = "recover"
     /\ UNCHANGED <<rPsk, rEra, rUsed, session, iCur, iUnacked, iEx, iPath, iEra, net, nextKey,
                    installed, recoveryUp>>
@@ -232,7 +243,7 @@ CutRecovery ==
     /\ UNCHANGED <<rPsk, rEra, rUsed, session, iPsk, iCur, iUnacked, iEx, iPath, iEra, iMode,
                    net, nextKey, installed>>
 
-\* A cut path comes back: not a fault, and it always happens eventually.
+\* A cut path comes back: not a fault, and it may never happen.
 RestoreRecovery ==
     /\ ~recoveryUp /\ recoveryUp' = TRUE
     /\ UNCHANGED <<rPsk, rEra, rUsed, session, iPsk, iCur, iUnacked, iEx, iPath, iEra, iMode,
@@ -241,16 +252,17 @@ RestoreRecovery ==
 -----------------------------------------------------------------------------
 
 Next ==
-    \/ Handshake \/ StartRotation \/ StartRecovery \/ Timeout \/ Desync \/ FallbackFailed
-    \/ RestoreRecovery \/ RestartR \/ RestartI \/ CutRecovery \/ FallbackFailsI \/ RestoreFailsI
+    \/ Handshake \/ StartRotation \/ StartRecovery \/ Timeout \/ Desync \/ FallBackAgain
+    \/ FallbackFailed \/ RestoreRecovery \/ RestartR \/ RestartI \/ CutRecovery \/ FallbackFailsI \/ RestoreFailsI
     \/ \E m \in net : \/ OnResp(m) \/ OnAck(m) \/ OnHello(m) \/ OnConf(m) \/ Lose(m)
                       \/ InstallFailsR(m) \/ InstallFailsI(m)
 
-\* Fairness: the daemons' own steps and delivery on an open path happen eventually. Faults and
-\* routine rotation need not.
+\* Fairness: the daemons' own steps and delivery on an open path happen eventually. Faults, routine
+\* rotation and the end of an outage need not. Recovery is strongly fair, since a fallback comes
+\* between two attempts but never replaces one.
 Fairness ==
-    /\ WF_vars(Handshake) /\ WF_vars(StartRecovery) /\ WF_vars(Timeout) /\ WF_vars(Desync)
-    /\ WF_vars(FallbackFailed) /\ WF_vars(RestoreRecovery)
+    /\ WF_vars(Handshake) /\ SF_vars(StartRecovery) /\ WF_vars(Timeout) /\ WF_vars(Desync)
+    /\ WF_vars(FallBackAgain) /\ WF_vars(FallbackFailed)
     /\ SF_vars(\E m \in net : OnResp(m) \/ OnAck(m) \/ OnHello(m) \/ OnConf(m))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
@@ -275,6 +287,9 @@ Agreement ==
     /\ \/ iPsk \in {iCur, iUnacked, DarkI}
        \/ iMode = "recover" /\ faults > 0 /\ iPsk < nextKey
 
-\* Once faults stop, the tunnel comes back and stays up, both ends on one PSK.
-Recovers == <>[](session # None /\ iCur = rPsk /\ iMode = "steady")
+\* Once faults stop, the tunnel comes back and stays up, both ends on one PSK. If the recovery path
+\* stays cut, it still comes back wherever R holds I's current or unacked PSK.
+Recovers ==
+    \/ <>[](session # None /\ iCur = rPsk /\ iMode = "steady")
+    \/ <>[](~recoveryUp /\ (session # None \/ iCur = None \/ rPsk \notin {iCur, iUnacked}))
 =============================================================================

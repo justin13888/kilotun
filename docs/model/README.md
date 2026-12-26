@@ -66,11 +66,11 @@ No helper lemmas, oracles or extra restrictions are needed for the proofs. Two t
 
 - **NeverClassical**: every WireGuard session runs on a PSK some exchange produced;
 - **Agreement**: the initiator adopts only PSKs the responder installed, and its WireGuard holds only its current or unacknowledged PSK, or a dark one, except that a failed install may leave an older exchanged PSK there until the recovery it starts completes;
-- **Recovers**: once the faults stop, the tunnel comes back and stays up with both ends on one PSK, with no human step.
+- **Recovers**: once the faults stop, the tunnel comes back and stays up with both ends on one PSK, with no human step. If the recovery path stays cut, it still comes back wherever the responder holds the initiator's current or unacknowledged PSK.
 
 A failed install may leave WireGuard as it was, with the new PSK, or, at the responder during a recovery, without the peer; the responder sends no Ack for it and tries again on the next InitConf.
 
-Timeouts are modelled as firing only once an exchange can no longer complete, since they are far longer than a round trip; and retries into a cut recovery path are left out, since every one of them is lost.
+Timeouts are modelled as firing only once an exchange can no longer complete, since they are far longer than a round trip; and retries into a cut recovery path are left out, since every one of them is lost; the fallback that follows one is kept.
 
 ## Running it
 

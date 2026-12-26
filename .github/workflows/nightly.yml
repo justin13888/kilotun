@@ -1,5 +1,6 @@
-# The full tier on master, at most once a day, and only when master is quiet: it changed since
-# the last nightly that passed, and nothing has landed for two hours.
+# The full tier on master, at most once a day, and only when it is due: no nightly has passed the
+# full tier on master's head yet, and nothing has landed for two hours. On every other night, the
+# advisory scan alone: advisories are published whether or not master changes.
 
 name: nightly
 
@@ -27,14 +28,40 @@ jobs:
         run: |
           head=$(gh api "repos/{owner}/{repo}/commits/master" --jq '.sha + " " + .commit.committer.date')
           sha=${head% *}; when=${head#* }
-          last=$(gh api "repos/{owner}/{repo}/actions/workflows/nightly.yml/runs?branch=master&status=success&per_page=1" \
-            --jq '.workflow_runs[0].head_sha // ""')
           age=$(( $(date +%s) - $(date -d "$when" +%s) ))
+          # A run that skipped the full tier also ends in success, so a run counts only when both
+          # of its full-tier jobs, by the names below, did. Oldest first: a full run comes before
+          # the nights that skip because of it.
+          covered() {
+            local ids id full
+            ids=$(gh api --paginate \
+              "repos/{owner}/{repo}/actions/workflows/nightly.yml/runs?branch=master&status=success&head_sha=$sha&per_page=100" \
+              --jq '.workflow_runs[].id') || exit
+            for id in $(tac <<<"$ids"); do
+              full=$(gh api "repos/{owner}/{repo}/actions/runs/$id/jobs?per_page=100" \
+                --jq '["vm", "ci / ci-success"]
+                  - [.jobs[] | select(.conclusion == "success") | .name] == []') || exit
+              if [[ "$full" == true ]]; then echo "run $id passed the full tier on $sha"; return 0; fi
+            done
+            return 1
+          }
           if [[ "$EVENT" == workflow_dispatch ]]; then run=true
-          elif [[ "$sha" == "$last" ]]; then run=false; echo "master unchanged since the last nightly"
           elif (( age < 7200 )); then run=false; echo "master changed ${age}s ago; not quiet yet"
+          elif covered; then run=false
           else run=true; fi
           echo "run=$run" >>"$GITHUB_OUTPUT"
+
+  deny:
+    # The full tier includes this scan. It also runs when `due` fails, so no night goes without it.
+    needs: due
+    if: ${{ !cancelled() && needs.due.outputs.run != 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: mise run deny
 
   ci:
     needs: due
