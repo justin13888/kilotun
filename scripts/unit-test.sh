@@ -88,5 +88,27 @@ systemctl reload kilotun
 sleep 2
 systemctl is-active --quiet kilotun || fail "the service died on reload"
 
+# A crash: the unit removes the peer the daemon left, before the restart (RestartSec=5s) adds it
+# back. The restart is held off, so an empty interface can only be the teardown's doing.
+install -d /run/systemd/system/kilotun.service.d
+printf '[Service]\nRestart=no\n' >/run/systemd/system/kilotun.service.d/no-restart.conf
+systemctl daemon-reload
+[[ -n $(wg show kt0 peers) ]] || fail "no WireGuard peer on kt0 before the crash"
+systemctl kill --kill-whom=main --signal=KILL kilotun
+for _ in {1..20}; do
+  [[ $(systemctl show -p ActiveState --value kilotun) == failed ]] && break
+  sleep 0.5
+done
+[[ $(systemctl show -p Result --value kilotun) == signal ]] ||
+  fail "the crash ended as $(systemctl show -p ActiveState,Result kilotun)"
+[[ $(systemctl show -p ExecStopPost --value kilotun) == *"code=exited ; status=0"* ]] || fail "the teardown failed"
+[[ -z $(wg show kt0 peers) ]] || fail "a crash left the WireGuard peer on kt0"
+rm /run/systemd/system/kilotun.service.d/no-restart.conf
+systemctl daemon-reload
+systemctl start kilotun
+sleep 2
+[[ -n $(wg show kt0 peers) ]] || fail "no WireGuard peer on kt0 after the crash and a start"
+
 systemctl stop kilotun
-echo "ok: the unit starts the daemon hardened as specified, and it serves health and WireGuard"
+[[ -z $(wg show kt0 peers) ]] || fail "stopping left the WireGuard peer on kt0"
+echo "ok: the unit starts the daemon hardened as specified, it serves health and WireGuard, and a crash leaves no peer"

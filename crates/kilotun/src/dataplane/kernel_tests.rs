@@ -177,3 +177,38 @@ fn refuses_an_interface_something_else_configured() {
         .unwrap();
     wg.already_ours(true).open(&ours, Some(51005)).unwrap();
 }
+
+/// Run as `unshare -rn cargo test -p kilotun dataplane -- --ignored`.
+#[test]
+#[ignore = "needs CAP_NET_ADMIN in its own network namespace: unshare -rn"]
+fn removes_the_peers_only_of_an_interface_with_our_key() {
+    let key = secret(0x0a);
+    let (ours, other) = (x25519::public(&key), x25519::public(&secret(0x0b)));
+    let peer = WgPeer(x25519::public(&secret(0x0c)));
+
+    let mut wg = KernelWireGuard::new("kt-d").unwrap();
+    assert!(!wg.remove_peers(&ours).unwrap(), "no such interface");
+
+    // As `ip link add` leaves it: no key, no peer.
+    let mut route = Socket::open(None).unwrap();
+    let seq = route.next_seq();
+    route
+        .request("create kt-d", seq, wireguard::new_link(seq, "kt-d"), |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert!(!wg.remove_peers(&ours).unwrap(), "nothing configured it");
+
+    wg.open(&key, Some(51006)).unwrap();
+    wg.set_peer(peer, &settings(51007, [10, 0, 0, 4], None), &psk(4))
+        .unwrap();
+    let refused = wg.remove_peers(&other).unwrap_err();
+    assert!(matches!(&refused, Error::InterfaceInUse(name) if name == "kt-d"));
+    assert!(wg.status(peer).is_ok(), "its peer is still there");
+
+    // As a restarted process, which has no handle on the interface but its key.
+    let mut later = KernelWireGuard::new("kt-d").unwrap();
+    assert!(later.remove_peers(&ours).unwrap());
+    assert!(matches!(wg.status(peer), Err(Error::PeerNotFound)));
+    assert!(later.remove_peers(&ours).unwrap(), "the key stays");
+}

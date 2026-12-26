@@ -74,6 +74,28 @@ impl KernelWireGuard {
         &self.interface
     }
 
+    /// Removes every peer, with its PSK and sessions, if the interface's key is `public_key`:
+    /// what a daemon that crashed left behind. Returns `false`, having changed nothing, if the
+    /// interface is gone or nothing has configured it, and refuses one something else did.
+    pub fn remove_peers(&mut self, public_key: &[u8; 32]) -> Result<bool, Error> {
+        let owner = match self.scan(OwnerScan::default, OwnerScan::message) {
+            Err(e) if e.raw_os_error() == Some(Errno::NODEV.raw_os_error()) => return Ok(false),
+            r => r?,
+        };
+        if !owner.is(public_key) {
+            return if owner.free_for(public_key) {
+                Ok(false)
+            } else {
+                Err(Error::InterfaceInUse(self.interface.clone()))
+            };
+        }
+        let seq = self.genl.next_seq();
+        let msg = wireguard::remove_peers(self.family, seq, &self.interface);
+        self.genl
+            .request("remove every peer", seq, msg, |_| Ok(()))?;
+        Ok(true)
+    }
+
     fn set_peers(&mut self, op: &'static str, ops: &[PeerOp<'_>]) -> Result<(), Error> {
         let seq = self.genl.next_seq();
         let msg = wireguard::set_peers(self.family, seq, &self.interface, ops)?;

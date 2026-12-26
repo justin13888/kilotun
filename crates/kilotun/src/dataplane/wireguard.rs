@@ -143,6 +143,15 @@ pub(super) fn set_device(
     m.finish()
 }
 
+/// `WG_CMD_SET_DEVICE` removing every peer and leaving the private key and listen port.
+pub(super) fn remove_peers(family: u16, seq: u32, ifname: &str) -> Zeroizing<Vec<u8>> {
+    let mut m = Msg::new(64, family, NLM_F_REQUEST | NLM_F_ACK, seq);
+    m.genl(WG_CMD_SET_DEVICE, WG_GENL_VERSION);
+    m.attr_str(WGDEVICE_A_IFNAME, ifname);
+    m.attr_u32(WGDEVICE_A_FLAGS, WGDEVICE_F_REPLACE_PEERS);
+    m.finish()
+}
+
 /// One peer in a `WG_CMD_SET_DEVICE`.
 pub(super) enum PeerOp<'a> {
     /// `WGPEER_F_REMOVE_ME`.
@@ -383,13 +392,15 @@ impl OwnerScan {
         Ok(())
     }
 
+    /// Whether the interface has `ours` as its key.
+    pub(super) fn is(&self, ours: &[u8; 32]) -> bool {
+        self.public_key == Some(*ours)
+    }
+
     /// Whether the interface is free to take: it has `ours` as its key, or neither a key (the
     /// kernel then sends none) nor a peer, as `ip link add` leaves it.
     pub(super) fn free_for(&self, ours: &[u8; 32]) -> bool {
-        match self.public_key {
-            Some(key) => key == *ours,
-            None => !self.has_peers,
-        }
+        self.is(ours) || (self.public_key.is_none() && !self.has_peers)
     }
 }
 

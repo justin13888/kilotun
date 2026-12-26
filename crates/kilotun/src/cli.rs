@@ -48,6 +48,17 @@ pub enum Command {
         #[arg(short, long, default_value = crate::config::DEFAULT_PATH)]
         config: PathBuf,
     },
+    /// Remove the WireGuard peer a daemon that crashed left behind, with its PSK and sessions.
+    /// The systemd unit runs it whenever the daemon has ended (`docs/hardening.md`, Crashes).
+    /// Refuses an interface whose key isn't this host's.
+    Teardown {
+        /// The config file.
+        #[arg(short, long, default_value = crate::config::DEFAULT_PATH)]
+        config: PathBuf,
+        /// As for `run`: only for tests in unprivileged namespaces.
+        #[arg(long, hide = true)]
+        allow_unlocked_memory: bool,
+    },
     /// Print the health document of a running daemon (`docs/spec/health.md`).
     Health {
         /// The health socket.

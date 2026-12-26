@@ -158,6 +158,11 @@ stop() {
   wait "${PID[$1]}" || true
 }
 
+# teardown HOST [CONFIG]: what the systemd unit's ExecStopPost runs.
+teardown() {
+  ip netns exec "$1" "$BIN" teardown --config "$WORK/$1/${2:-kilotun.toml}" --allow-unlocked-memory
+}
+
 scenario_up() {
   wait_for 20 up || fail "the tunnel didn't come up"
   wait_for 10 ping_tunnel || fail "no traffic through the tunnel"
@@ -181,6 +186,11 @@ scenario_foreign_interface() {
   grep -q 'theirs is a WireGuard interface something else configured' "$WORK/foreign.log" ||
     fail "no reason given: $(cat "$WORK/foreign.log")"
   [[ $(ip netns exec i wg show theirs dump) == "$before" ]] || fail "it changed the interface"
+  # Nor does the teardown the unit runs after that failed start touch it.
+  status=0
+  teardown i foreign.toml >"$WORK/foreign.log" 2>&1 || status=$?
+  [[ $status == 1 ]] || fail "teardown: exit $status on someone else's interface: $(cat "$WORK/foreign.log")"
+  [[ $(ip netns exec i wg show theirs dump) == "$before" ]] || fail "teardown changed the interface"
   ip -n i link delete theirs
   up || fail "the running tunnel went down"
 }
@@ -194,6 +204,24 @@ scenario_initiator_restart() {
   start i
   wait_for 20 up || fail "no recovery after the initiator restarted"
   [[ $(health i 'p["epoch_id"]') != "$before" ]] || fail "the old epoch came back"
+  wait_for 10 ping_tunnel || fail "no traffic after recovery"
+}
+
+# A crash runs none of the daemon's own code, so the kernel keeps the peer and traffic flows on the
+# old PSK, until the teardown.
+scenario_crash() {
+  local h
+  for h in i r; do
+    kill -KILL "${PID[$h]}"
+    wait "${PID[$h]}" 2>/dev/null || true
+  done
+  ping_tunnel || fail "the session died with the daemons: is the teardown still needed?"
+  teardown i || fail "teardown failed after a crash"
+  [[ -z $(ip netns exec i wg show wg0 peers) ]] || fail "teardown left the peer"
+  ! ping_tunnel || fail "traffic flowed after the teardown"
+  start r
+  start i
+  wait_for 60 up || fail "no recovery after the crash"
   wait_for 10 ping_tunnel || fail "no traffic after recovery"
 }
 
@@ -554,7 +582,7 @@ setup
 start r
 start i
 scenarios=("$@")
-[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(up foreign_interface flood lost_ack hostile_recovery initiator_restart responder_restart recovery_down clock_step performance revocation)
+[[ ${#scenarios[@]} -gt 0 ]] || scenarios=(up foreign_interface flood lost_ack hostile_recovery initiator_restart crash responder_restart recovery_down clock_step performance revocation)
 for s in "${scenarios[@]}"; do
   echo "--- $s"
   started=$SECONDS

@@ -155,6 +155,7 @@ To remove it, on both hosts: `systemctl disable --now kilotun`, then `ip link de
 
 - **Health.** `kilotun health` reads the socket at `/run/kilotun/health.sock`, as root or a member of the `kilotun` group. Alert on `dark`, on `recovery` being set, and on NTS quorum lost ([health.md](spec/health.md)).
 - **Logs** go to the journal: `journalctl -u kilotun`.
+- **Crash**: the unit restarts the daemon after 5 seconds, and before that removes the WireGuard peer it left, so the tunnel is dark until the next exchange rather than up on the old PSK ([what that doesn't cover](hardening.md#crashes)). A drop-in that changes `ExecStart`'s `--config` must change `ExecStopPost`'s too.
 - **Reload** after a config change: `systemctl reload kilotun`. A config that doesn't load is refused and the running one kept.
 - **Revoke** a peer whose keys leaked: put the keys it generates anew in its peer directory and reload, and the old keys' WireGuard peer and PSK are dropped at once, every message under them refused ([state-machine.md](spec/state-machine.md#revocation-and-reload)). To cut the tunnel instead, `systemctl disable --now kilotun`: stopping drops the PSK too. A config has exactly one peer, so removing the `[[peer]]` makes a reload refuse the file.
 - **New keys for this host**: after `kilotun keygen` into a fresh directory, reload. If the daemon was restarted instead, it refuses the interface, which still has the old key: `ip link delete` it and start again.
