@@ -56,7 +56,8 @@ pub mod mceliece6688128 {
 pub struct MlKem1024;
 
 /// An ML-KEM-1024 secret key, held as the 64-byte seed `d || z` it is derived from (FIPS 203,
-/// section 7.1). The expanded key exists only for the length of one decapsulation.
+/// section 7.1). The expanded key exists only while the public key is derived or for one
+/// decapsulation; libcrux zeroizes it on drop.
 pub struct MlKemSeed(pub Secret<{ mlkem1024::SEED_LEN }>);
 
 impl MlKemSeed {
@@ -189,6 +190,14 @@ mod tests {
         let (ct2, ss2) = MlKem1024::encapsulate(&pk, &mut rng);
         assert_ne!(ct, ct2);
         assert_ne!(ss.expose(), ss2.expose());
+    }
+
+    /// kilotun leaves wiping the expanded private key to libcrux's `Drop`. This catches an upgrade
+    /// that removes it, though not one that stops it wiping.
+    #[test]
+    fn mlkem_expanded_private_key_has_a_destructor() {
+        use libcrux_ml_kem::mlkem1024::MlKem1024PrivateKey;
+        assert!(std::mem::needs_drop::<MlKem1024PrivateKey>());
     }
 
     #[test]

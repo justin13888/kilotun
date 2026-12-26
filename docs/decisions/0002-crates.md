@@ -10,7 +10,7 @@ Which crate implements each primitive of [primitives.md](../spec/primitives.md),
 
 | Primitive | Crate | Why |
 | --- | --- | --- |
-| ML-KEM-1024 | `libcrux-ml-kem` | The Rust code is proved with hax: portable fully, AVX2 mostly, NEON not at all, so aarch64 builds use the portable code. Zeroizes. Pure Rust |
+| ML-KEM-1024 | `libcrux-ml-kem` | The Rust code is proved with hax: portable fully, AVX2 mostly, NEON not at all, so aarch64 builds use the portable code. Zeroizes private keys on drop and its own intermediate values (below). Pure Rust |
 | X25519 | `libcrux-curve25519` | HACL\* code proved in F\*, compiled to safe Rust. It doesn't zeroize, so kilotun holds the keys in its own zeroizing type |
 | HKDF-SHA256, SHA-256 | `libcrux-hkdf`, `libcrux-sha2` | HACL\* |
 | ChaCha20-Poly1305, XChaCha20-Poly1305 | `libcrux-chacha20poly1305` | HACL\* |
@@ -20,6 +20,8 @@ Which crate implements each primitive of [primitives.md](../spec/primitives.md),
 | Secret memory | `zeroize` | Audited by several of the organisations cargo-vet imports from |
 
 libcrux is pre-1.0 (0.0.x) with a published security policy that names no supported versions; kilotun pins exact versions and follows its advisories. None of these crates is covered by an imported cargo-vet audit, so each starts as an exemption.
+
+What `libcrux-ml-kem` zeroizes, read from the source of the pinned 0.0.13: `MlKemPrivateKey` on drop, so also the key pair kilotun expands from its seed for each use; the intermediate values of key generation, encapsulation and decapsulation; and the seed or randomness passed to them by value. It leaves the caller's own copy of those, and the shared secret, which it returns as a plain array; kilotun zeroizes both. Copies the compiler makes, as when a key pair is moved, are not wiped by anyone.
 
 ## Evidence
 

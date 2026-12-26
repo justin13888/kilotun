@@ -25,7 +25,7 @@ The cryptographic crates are chosen in [decision 0002](docs/decisions/0002-crate
 | libcrux-chacha20poly1305 | The exchange's AEAD, and XChaCha20-Poly1305 for cookie replies | HACL\* | See `supply-chain/` |
 | libcrux-curve25519 | X25519 | HACL\*; kilotun zeroizes the keys itself | See `supply-chain/` |
 | libcrux-hkdf | The KDF chain | HACL\* | See `supply-chain/` |
-| libcrux-ml-kem | ML-KEM-1024 | Proved with hax; zeroizes | See `supply-chain/` |
+| libcrux-ml-kem | ML-KEM-1024 | Proved with hax; zeroizes private keys on drop and its own intermediate values, but not the caller's seed or the shared secret it returns, which kilotun zeroizes itself | See `supply-chain/` |
 | libcrux-sha2 | SHA-256: peer IDs and `ck0` | HACL\* | See `supply-chain/` |
 | ntp-proto | The NTS client: key exchange and authenticated NTP | The only Rust NTS client, from ntpd-rs; audited, `forbid(unsafe_code)`. Its API is behind `__internal-api` and promises no stability, so it is pinned exactly ([decision 0002](docs/decisions/0002-crates.md)). It brings rustls with aws-lc-rs | See `supply-chain/` |
 | rand_core | The RNG traits classic-mceliece-rust takes; kilotun passes its own entropy source through them | Its API names version 0.6 | See `supply-chain/` |
