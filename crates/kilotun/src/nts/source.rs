@@ -22,7 +22,7 @@ use ntp_proto::{
 };
 use tokio::net::{TcpStream, UdpSocket, lookup_host};
 
-use super::{NtsError, Sample};
+use super::{NtsError, Sample, split_host_port};
 
 /// The NTS key exchange's TCP port (RFC 8915).
 pub const KE_PORT: u16 = 4460;
@@ -70,20 +70,18 @@ impl Source {
         let client = KeyExchangeClient::new(&NtsClientConfig::default())
             .map_err(|e| NtsError::KeyExchange(e.to_string()))?;
         let server = server.into();
-        let (server, port) = match server.rsplit_once(':') {
-            Some((host, port)) if !host.contains(':') => {
-                let port = port.parse().map_err(|_| {
-                    NtsError::Connect(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!("bad port in `{server}`"),
-                    ))
-                })?;
-                (host.to_owned(), port)
-            }
-            _ => (server, KE_PORT),
+        let (host, port) = split_host_port(&server);
+        let port = match port {
+            Some(port) => port.parse().map_err(|_| {
+                NtsError::Connect(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("bad port in `{server}`"),
+                ))
+            })?,
+            None => KE_PORT,
         };
         Ok(Self {
-            server,
+            server: host.to_owned(),
             port,
             client,
             session: None,
@@ -575,6 +573,16 @@ mod tests {
         p[0] = 0b0010_0011; // NTPv4, client
         p[40..48].copy_from_slice(&transmit);
         p
+    }
+
+    #[test]
+    fn new_reads_the_port_and_refuses_a_bad_one() {
+        let named = |server: &str| Source::new(server).map(|s| (s.server, s.port));
+        assert_eq!(named("a.example").unwrap(), ("a.example".into(), KE_PORT));
+        assert_eq!(named("a.example:123").unwrap(), ("a.example".into(), 123));
+        for bad in ["a.example:", "a.example:nts", "a.example:65536"] {
+            assert!(matches!(named(bad), Err(NtsError::Connect(_))), "{bad}");
+        }
     }
 
     #[test]
