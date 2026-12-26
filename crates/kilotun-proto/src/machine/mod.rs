@@ -268,7 +268,10 @@ fn wire_drop(e: crate::wire::WireError) -> DropReason {
 fn exchange_drop(e: crate::exchange::ExchangeError) -> DropReason {
     use crate::exchange::ExchangeError;
     match e {
-        ExchangeError::BadAead | ExchangeError::LowOrder => DropReason::BadAead,
+        // An invalid public key counts as a failed authentication: no honest peer sends one.
+        ExchangeError::BadAead | ExchangeError::LowOrder | ExchangeError::InvalidMlKemKey => {
+            DropReason::BadAead
+        }
         ExchangeError::UnknownPeer => DropReason::UnknownPeer,
     }
 }
