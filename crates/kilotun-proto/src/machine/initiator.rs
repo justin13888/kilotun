@@ -17,6 +17,8 @@ use crate::{Entropy, EpochId, Psk, SessionId};
 enum Mode {
     /// Tunnel up, or believed up: rotate every epoch.
     Steady,
+    /// Acked: `unacked` is on its way into WireGuard, and becomes `current` once it's there.
+    Installing,
     /// Handshakes stopped and `unacked` is installed, to see whether R had it.
     Fallback { since: Instant, until: Instant },
     /// An exchange on the recovery path is due at `at`.
@@ -152,14 +154,10 @@ impl Initiator {
             let path = ex.path;
             self.ex = None;
             out.push(Output::Note(Note::ExchangeFailed(path)));
-            self.mode = match path {
-                Path::Tunnel => Mode::Recover { at: now },
-                Path::Recovery => {
-                    let at = now + self.backoff;
-                    self.backoff = (self.backoff * 2).min(t.recovery_backoff_max);
-                    Mode::Recover { at }
-                }
-            };
+            match path {
+                Path::Tunnel => self.mode = Mode::Recover { at: now },
+                Path::Recovery => self.back_off(now),
+            }
         }
         if self.ex.as_ref().is_some_and(|ex| now >= ex.retransmit_at) {
             self.send(now, rng, out);
@@ -241,6 +239,35 @@ impl Initiator {
             }
             _ => {}
         }
+    }
+
+    /// An install finished. Only one of `unacked` changes anything: `current` is reinstalled on
+    /// the way into recovery, which goes ahead either way.
+    fn install_result(&mut self, now: Instant, epoch_id: EpochId, installed: bool) {
+        if self.unacked.as_ref().is_none_or(|u| u.1 != epoch_id) {
+            return;
+        }
+        match self.mode {
+            Mode::Installing if installed => {
+                self.current = self.unacked.take();
+                self.mode = Mode::Steady;
+                self.last_install = now;
+                self.last_handshake = None;
+                self.backoff = self.timers().recovery_backoff_initial;
+            }
+            // `current` stays, and so does `unacked`, which R may hold. A handshake now would
+            // say nothing about `unacked`, so a fallback ends here too.
+            Mode::Installing | Mode::Fallback { .. } if !installed => self.back_off(now),
+            _ => {}
+        }
+    }
+
+    /// Schedules a recovery after the backoff, and doubles it.
+    fn back_off(&mut self, now: Instant) {
+        self.mode = Mode::Recover {
+            at: now + self.backoff,
+        };
+        self.backoff = (self.backoff * 2).min(self.timers().recovery_backoff_max);
     }
 
     fn datagram(
@@ -340,12 +367,8 @@ impl Initiator {
                     epoch_id,
                     reset_peer: false,
                 });
-                self.current = Some((psk, epoch_id));
-                self.unacked = None;
-                self.mode = Mode::Steady;
-                self.last_install = now;
-                self.last_handshake = None;
-                self.backoff = self.cfg.timers.recovery_backoff_initial;
+                self.unacked = Some((psk, epoch_id));
+                self.mode = Mode::Installing;
                 Ok(())
             }
             _ => Err(DropReason::BadLength),
@@ -398,8 +421,12 @@ impl Machine for Initiator {
             Input::Handshake { peer, age } if peer == self.cfg.responder.id => {
                 self.handshake(now, age, out);
             }
-            Input::Handshake { .. } => {}
-            Input::Tick => {}
+            Input::InstallResult {
+                peer,
+                epoch_id,
+                installed,
+            } if peer == self.cfg.responder.id => self.install_result(now, epoch_id, installed),
+            Input::Handshake { .. } | Input::InstallResult { .. } | Input::Tick => {}
         }
         self.tick(now, rng, out);
     }
@@ -416,7 +443,7 @@ impl Machine for Initiator {
             Mode::Recover { at } if self.ex.as_ref().is_none_or(|ex| ex.path == Path::Tunnel) => {
                 Some(at)
             }
-            Mode::Recover { .. } => None,
+            Mode::Recover { .. } | Mode::Installing => None,
             Mode::Steady if self.ex.is_none() && self.current.is_some() => {
                 Some(self.last_install + t.epoch_interval)
             }

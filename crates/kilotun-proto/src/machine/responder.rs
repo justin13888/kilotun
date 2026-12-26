@@ -18,9 +18,12 @@ use crate::{Entropy, EpochId, PeerId};
 struct PeerState {
     peer: Peer,
     tunnel_ip: IpAddr,
-    /// The number of the last biscuit accepted, and whether the PSK it installed is current.
+    /// The number of the last biscuit accepted. Its PSK is installed only if `epoch` is its epoch.
     last_biscuit: Option<u64>,
+    /// The epoch of the last PSK that reached WireGuard.
     epoch: Option<EpochId>,
+    /// The Ack to send once the install it acknowledges is reported done.
+    pending: Option<(EpochId, Vec<Output>)>,
 }
 
 /// The responder's state machine.
@@ -128,33 +131,52 @@ impl Responder {
         self.check_source(path, from, &pid_i)?;
         let state = self.peers.get_mut(&pid_i).ok_or(DropReason::UnknownPeer)?;
         let n = confirmed.biscuit_number;
-        match state.last_biscuit {
-            Some(last) if n < last => return Err(DropReason::Replay),
-            // A retransmission: Ack again if that PSK is still the one installed.
-            Some(last) if n == last => {
-                if state.epoch != Some(confirmed.outcome.epoch_id) {
-                    return Err(DropReason::Replay);
-                }
-            }
-            _ => {
-                state.last_biscuit = Some(n);
-                state.epoch = Some(confirmed.outcome.epoch_id);
-                out.push(Output::Install {
-                    peer: pid_i,
-                    psk: confirmed.outcome.psk,
-                    epoch_id: confirmed.outcome.epoch_id,
-                    reset_peer: path == Path::Recovery,
-                });
-            }
+        if state.last_biscuit.is_some_and(|last| n < last) {
+            return Err(DropReason::Replay);
         }
-        for datagram in wire::encode(&confirmed.ack, sidi, &wire::mac1_key(&pid_i), None) {
-            out.push(Output::Send {
+        let epoch_id = confirmed.outcome.epoch_id;
+        let ack = wire::encode(&confirmed.ack, sidi, &wire::mac1_key(&pid_i), None)
+            .into_iter()
+            .map(|datagram| Output::Send {
                 path,
                 to: from,
                 datagram,
             });
+        if state.last_biscuit == Some(n) && state.epoch == Some(epoch_id) {
+            // A retransmission, and its PSK is installed: Ack again.
+            out.extend(ack);
+            return Ok(());
         }
+        // A new biscuit, or a retransmission of one whose install failed: try again.
+        state.last_biscuit = Some(n);
+        state.pending = Some((epoch_id, ack.collect()));
+        out.push(Output::Install {
+            peer: pid_i,
+            psk: confirmed.outcome.psk,
+            epoch_id,
+            reset_peer: path == Path::Recovery,
+        });
         Ok(())
+    }
+
+    /// An install finished: Ack it if it worked. If not, `epoch` stays as it was, and the
+    /// initiator's next InitConf tries again.
+    fn install_result(
+        &mut self,
+        peer: &PeerId,
+        epoch_id: EpochId,
+        installed: bool,
+        out: &mut Vec<Output>,
+    ) {
+        let Some(state) = self.peers.get_mut(peer) else {
+            return;
+        };
+        if let Some((_, ack)) = state.pending.take_if(|(e, _)| *e == epoch_id)
+            && installed
+        {
+            state.epoch = Some(epoch_id);
+            out.extend(ack);
+        }
     }
 
     /// In the tunnel, a message naming a peer must come from that peer's tunnel address.
@@ -199,6 +221,7 @@ impl Machine for Responder {
                     tunnel_ip: *ip,
                     last_biscuit: None,
                     epoch: None,
+                    pending: None,
                 };
                 (peer.id, state)
             })
@@ -226,10 +249,18 @@ impl Machine for Responder {
         out: &mut Vec<Output>,
     ) {
         self.tick(now, rng);
-        if let Input::Datagram { path, from, bytes } = input
-            && let Err(reason) = self.receive(now, path, from, bytes, rng, out)
-        {
-            out.push(Output::Dropped(reason));
+        match input {
+            Input::Datagram { path, from, bytes } => {
+                if let Err(reason) = self.receive(now, path, from, bytes, rng, out) {
+                    out.push(Output::Dropped(reason));
+                }
+            }
+            Input::InstallResult {
+                peer,
+                epoch_id,
+                installed,
+            } => self.install_result(&peer, epoch_id, installed, out),
+            Input::Handshake { .. } | Input::Tick => {}
         }
     }
 

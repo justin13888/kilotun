@@ -155,8 +155,11 @@ impl DataPlane for KernelWireGuard {
         self.set_peers("set the peer", &[PeerOp::Set(peer, settings, psk)])
     }
 
+    /// The kernel accepts an update of a peer it doesn't have and changes nothing, so the peer is
+    /// read back: a missing one is [`Error::PeerNotFound`].
     fn set_psk(&mut self, peer: WgPeer, psk: &Psk) -> Result<(), Error> {
-        self.set_peers("set the peer's PSK", &[PeerOp::Psk(peer, psk)])
+        self.set_peers("set the peer's PSK", &[PeerOp::Psk(peer, psk)])?;
+        self.status(peer).map(|_| ())
     }
 
     /// One request: the kernel applies its peers in order, and the removal takes the peer out
